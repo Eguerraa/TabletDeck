@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please leave out anything private: tokens, passwords, ICS links, IP addresses you don't want public, calendar entries.
+        Security problems go through the Security tab, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add a button with …
+        2. Press it on the tablet
+        3. …
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `tabletdeck version`, or the commit you built from.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer running the hub or agent
+      multiple: true
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: tablet
+    attributes:
+      label: Tablet and browser
+      placeholder: Android 14, Fully Kiosk Browser
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: The relevant lines from the hub log (`scripts/autostart.sh logs`). Remove anything private.
+      render: text

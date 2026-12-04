@@ -1,0 +1,24 @@
+name: Feature request
+description: An idea for a new feature or integration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe what you're trying to do and why the current features don't cover it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Optional. A button, a Home card, an integration, a setting…
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Project rules
+      description: TabletDeck stays on the local network and free to use.
+      options:
+        - label: This works without a paid service or a required cloud account.
+          required: true

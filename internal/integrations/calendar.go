@@ -1,0 +1,356 @@
+package integrations
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	ics "github.com/arran4/golang-ical"
+	"github.com/teambition/rrule-go"
+
+	"tabletdeck/internal/meetlink"
+	"tabletdeck/internal/protocol"
+)
+
+// Calendar reads ICS feeds (Outlook, Google, iCloud "publish calendar" links) on the hub and
+// shows the current and next meeting, with a Join button for Teams/Zoom/Meet/Webex links.
+func init() {
+	register(Spec{
+		Type:        "calendar",
+		Name:        "Next meeting",
+		Description: "Shows your current and next meeting from a calendar link (ICS), with a Join button that opens the Teams, Zoom, Meet or Webex link on a computer. Outlook: Settings → Calendar → Shared calendars → Publish a calendar → ICS. Google: calendar settings → Secret address in iCal format. The link is private: it is stored as a secret.",
+		Settings: []Field{
+			{Key: "ics_url", Label: "Calendar ICS link", Type: "secret"},
+			{Key: "ics_url_2", Label: "Second calendar (optional)", Type: "secret"},
+			{Key: "ics_url_3", Label: "Third calendar (optional)", Type: "secret"},
+			{Key: "machine", Label: "Open meeting links on", Type: "string", Placeholder: "local", Help: "local, or the name of another machine"},
+			{Key: "refreshMin", Label: "Reload calendars every (minutes)", Type: "number", Placeholder: "5"},
+		},
+		Actions:   []ActionSpec{{Name: "join", Label: "Join current or next meeting"}},
+		Variables: []string{"now.title", "now.ends_in_min", "now.active", "next.title", "next.start", "next.in_min", "next.has_link", "today_left"},
+		New:       func() Integration { return &calendar{} },
+	})
+}
+
+type meeting struct {
+	Title string
+	Start time.Time
+	End   time.Time
+	Link  string
+}
+
+type calendar struct {
+	mu       sync.Mutex
+	meetings []meeting
+	machine  string
+	env      *Env
+}
+
+func meetingLink(fields ...string) string { return meetlink.Find(fields...) }
+
+func (c *calendar) Run(ctx context.Context, env *Env) error {
+	var cfg struct {
+		Machine    string `json:"machine"`
+		RefreshMin int    `json:"refreshMin"`
+	}
+	_ = json.Unmarshal(env.Settings, &cfg)
+	if cfg.RefreshMin < 1 {
+		cfg.RefreshMin = 5
+	}
+	if cfg.Machine == "" {
+		cfg.Machine = "local"
+	}
+	var urls []string
+	for _, k := range []string{"ics_url", "ics_url_2", "ics_url_3"} {
+		if u := strings.TrimSpace(env.Secrets[k]); u != "" {
+			if strings.HasPrefix(u, "webcal://") {
+				u = "https://" + u[len("webcal://"):]
+			}
+			urls = append(urls, u)
+		}
+	}
+	if len(urls) == 0 {
+		err := errors.New("no calendar link set")
+		env.SetError(err)
+		return err
+	}
+	c.mu.Lock()
+	c.env, c.machine = env, cfg.Machine
+	c.mu.Unlock()
+
+	reload := time.NewTicker(time.Duration(cfg.RefreshMin) * time.Minute)
+	tick := time.NewTicker(20 * time.Second)
+	defer reload.Stop()
+	defer tick.Stop()
+	load := func() {
+		var all []meeting
+		var errs []string
+		now := time.Now()
+		for i, u := range urls {
+			ms, err := fetchMeetings(ctx, u, now.Add(-12*time.Hour), now.Add(7*24*time.Hour))
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("calendar %d: %v", i+1, err))
+				continue
+			}
+			all = append(all, ms...)
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i].Start.Before(all[j].Start) })
+		c.mu.Lock()
+		if len(errs) < len(urls) || c.meetings == nil { // keep the last good list if every feed failed
+			c.meetings = all
+		}
+		c.mu.Unlock()
+		if len(errs) > 0 {
+			env.SetError(errors.New(strings.Join(errs, "; ")))
+		} else {
+			env.SetError(nil)
+		}
+	}
+	load()
+	c.publish(time.Now())
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-reload.C:
+			load()
+			c.publish(time.Now())
+		case <-tick.C:
+			c.publish(time.Now())
+		}
+	}
+}
+
+func fetchMeetings(ctx context.Context, url string, from, to time.Time) ([]meeting, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, errors.New("bad calendar link")
+	}
+	req.Header.Set("User-Agent", "TabletDeck")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return parseMeetings(io.LimitReader(resp.Body, 20<<20), from, to)
+}
+
+// parseMeetings expands an ICS feed into meetings that overlap [from, to].
+// It handles time zones (including Windows names from Outlook), RRULE, EXDATE,
+// moved single occurrences (RECURRENCE-ID) and skips all-day and cancelled events.
+func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
+	cal, err := ics.ParseCalendarWithOptions(r, ics.WithWindowsTimezoneMapping())
+	if err != nil {
+		return nil, fmt.Errorf("not a valid calendar: %w", err)
+	}
+	type key struct {
+		uid string
+		at  int64
+	}
+	moved := map[key]bool{}
+	var out []meeting
+	events := cal.Events()
+
+	text := func(e *ics.VEvent, p ics.ComponentProperty) string {
+		if v := e.GetProperty(p); v != nil {
+			return v.Value
+		}
+		return ""
+	}
+	allDay := func(e *ics.VEvent) bool {
+		p := e.GetProperty(ics.ComponentPropertyDtStart)
+		if p == nil {
+			return true
+		}
+		if v, ok := p.ICalParameters["VALUE"]; ok && len(v) > 0 && strings.EqualFold(v[0], "DATE") {
+			return true
+		}
+		return len(p.Value) == 8
+	}
+	build := func(e *ics.VEvent, start, end time.Time) meeting {
+		return meeting{
+			Title: strings.NewReplacer(`\,`, ",", `\;`, ";", `\n`, " ").Replace(text(e, ics.ComponentPropertySummary)),
+			Start: start, End: end,
+			Link: meetingLink(text(e, ics.ComponentPropertyUrl), text(e, ics.ComponentPropertyLocation),
+				text(e, "X-MICROSOFT-SKYPETEAMSMEETINGURL"), text(e, "X-GOOGLE-CONFERENCE"), text(e, ics.ComponentPropertyDescription)),
+		}
+	}
+	overlaps := func(s, e time.Time) bool { return e.After(from) && s.Before(to) }
+
+	// First pass: moved/changed single occurrences replace the original instance.
+	for _, e := range events {
+		rid, err := e.GetRecurrenceID()
+		if err != nil {
+			continue
+		}
+		moved[key{text(e, ics.ComponentPropertyUniqueId), rid.Unix()}] = true
+		if allDay(e) || strings.EqualFold(text(e, ics.ComponentPropertyStatus), "CANCELLED") {
+			continue
+		}
+		s, err1 := e.GetStartAt()
+		en, err2 := e.GetEndAt()
+		if err1 == nil {
+			if err2 != nil || !en.After(s) {
+				en = s.Add(30 * time.Minute)
+			}
+			if overlaps(s, en) {
+				out = append(out, build(e, s, en))
+			}
+		}
+	}
+	for _, e := range events {
+		if _, err := e.GetRecurrenceID(); err == nil || allDay(e) || strings.EqualFold(text(e, ics.ComponentPropertyStatus), "CANCELLED") {
+			continue
+		}
+		start, err := e.GetStartAt()
+		if err != nil {
+			continue
+		}
+		end, err := e.GetEndAt()
+		if err != nil || !end.After(start) {
+			end = start.Add(30 * time.Minute)
+		}
+		dur := end.Sub(start)
+		uid := text(e, ics.ComponentPropertyUniqueId)
+		rr := e.GetProperty(ics.ComponentPropertyRrule)
+		if rr == nil {
+			if overlaps(start, end) && !moved[key{uid, start.Unix()}] {
+				out = append(out, build(e, start, end))
+			}
+			continue
+		}
+		opt, err := rrule.StrToROptionInLocation(rr.Value, start.Location())
+		if err != nil {
+			continue
+		}
+		opt.Dtstart = start
+		rule, err := rrule.NewRRule(*opt)
+		if err != nil {
+			continue
+		}
+		ex := map[int64]bool{}
+		if exd, err := e.GetExDates(); err == nil {
+			for _, t := range exd {
+				ex[t.Unix()] = true
+			}
+		}
+		for _, s := range rule.Between(from.Add(-dur), to, true) {
+			if ex[s.Unix()] || moved[key{uid, s.Unix()}] {
+				continue
+			}
+			out = append(out, build(e, s, s.Add(dur)))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
+	return out, nil
+}
+
+// vars computes the variables for a moment in time.
+func meetingVars(ms []meeting, now time.Time) map[string]any {
+	v := map[string]any{"now.active": false, "next.has_link": false}
+	var cur, next *meeting
+	left := 0
+	endOfDay := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
+	for i := range ms {
+		m := &ms[i]
+		if !m.Start.After(now) && m.End.After(now) {
+			if cur == nil || (cur.Link == "" && m.Link != "") {
+				cur = m
+			}
+		}
+		if m.Start.After(now) {
+			if next == nil {
+				next = m
+			}
+			if m.Start.Before(endOfDay) {
+				left++
+			}
+		}
+	}
+	v["today_left"] = float64(left)
+	if cur != nil {
+		v["now.active"] = true
+		v["now.title"] = cur.Title
+		v["now.ends_in_min"] = float64(int(cur.End.Sub(now).Minutes() + 0.5))
+		v["now.has_link"] = cur.Link != ""
+	}
+	if next != nil {
+		v["next.title"] = next.Title
+		v["next.start"] = next.Start.In(now.Location()).Format("15:04")
+		v["next.in_min"] = float64(int(next.Start.Sub(now).Minutes() + 0.5))
+		v["next.has_link"] = next.Link != ""
+	}
+	return v
+}
+
+func (c *calendar) publish(now time.Time) {
+	c.mu.Lock()
+	ms := append([]meeting(nil), c.meetings...)
+	env := c.env
+	c.mu.Unlock()
+	env.SetVars(meetingVars(ms, now.Local()))
+}
+
+// joinTarget picks the meeting to join: the current one with a link, else one starting
+// within 15 minutes.
+func joinTarget(ms []meeting, now time.Time) (meeting, bool) {
+	for _, m := range ms {
+		if m.Link != "" && !m.Start.After(now) && m.End.After(now) {
+			return m, true
+		}
+	}
+	for _, m := range ms {
+		if m.Link != "" && m.Start.After(now) && m.Start.Sub(now) <= 15*time.Minute {
+			return m, true
+		}
+	}
+	return meeting{}, false
+}
+
+func (c *calendar) Act(ctx context.Context, action string, _ json.RawMessage) error {
+	if action != "join" {
+		return ErrUnknownAction
+	}
+	c.mu.Lock()
+	ms := append([]meeting(nil), c.meetings...)
+	env, machine := c.env, c.machine
+	c.mu.Unlock()
+	m, ok := joinTarget(ms, time.Now())
+	if !ok {
+		return errors.New("no meeting with a link now or in the next 15 minutes")
+	}
+	env.Logf("joining %q", m.Title)
+	return env.RunAction(ctx, machine, protocol.Action{Type: "open_url", URL: m.Link})
+}
+
+// Events lists the meetings from the start of today, for the tablet's home screen.
+func (c *calendar) Events() []protocol.CalEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	var out []protocol.CalEvent
+	for _, m := range c.meetings {
+		if !m.End.After(from) {
+			continue
+		}
+		out = append(out, protocol.CalEvent{
+			ID:    fmt.Sprintf("ics:%x", sha256.Sum256([]byte(fmt.Sprint(m.Title, m.Start.Unix(), m.Link))))[:20],
+			Title: m.Title, Start: m.Start.Unix(), End: m.End.Unix(), Link: m.Link,
+		})
+	}
+	return out
+}

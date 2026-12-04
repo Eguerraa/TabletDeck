@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="admin.css">
+  <title>TabletDeck</title>
+</head>
+<body class="admin">
+<div class="layout">
+  <aside class="side">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="3" y="7" width="26" height="18" rx="4" class="lg-frame"/><circle cx="11" cy="16" r="3.6" class="lg-ring"/><rect x="17" y="11.5" width="4" height="4" rx="1" class="lg-key a"/><rect x="22" y="11.5" width="4" height="4" rx="1" class="lg-key"/><rect x="17" y="16.5" width="4" height="4" rx="1" class="lg-key"/><rect x="22" y="16.5" width="4" height="4" rx="1" class="lg-key a"/></svg><span class="dot on" id="hub-dot"></span></span><span id="title">TabletDeck</span></div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="deck" class="active">Deck</button>
+      <button data-tab="integrations">Integrations</button>
+      <button data-tab="alerts">Alerts <span class="count" id="firing-count" hidden></span></button>
+      <button data-tab="dashboard">Monitoring</button>
+      <button data-tab="screens">Screens</button>
+      <button data-tab="devices">Devices</button>
+      <button data-tab="machines">Machines</button>
+      <button data-tab="network">Network</button>
+      <button data-tab="security">Security</button>
+      <button data-tab="general">General</button>
+    </nav>
+    <p class="side-note">Tablets show what you set here. Changes reach them as soon as you save.</p>
+  </aside>
+
+  <main class="content">
+    <!-- Deck: pages and buttons -->
+    <section class="tab" data-tab="deck">
+      <header class="tab-head"><h1>Deck</h1><p class="muted">Pages and buttons shown on the tablets. Drag buttons to reorder them.</p></header>
+      <div class="page-bar">
+        <nav class="page-tabs" id="page-tabs"></nav>
+        <button id="add-page">Add page</button>
+      </div>
+      <div class="page-settings" id="page-settings"></div>
+      <div class="deck-body">
+        <div class="grid-preview" id="grid-preview"></div>
+        <aside class="inspector" id="inspector"></aside>
+      </div>
+    </section>
+
+    <!-- Integrations -->
+    <section class="tab" data-tab="integrations" hidden>
+      <header class="tab-head"><h1>Integrations</h1><p class="muted">Add services and devices. Their values can be shown on buttons (e.g. <code>{checks.nas.up}</code>) and their actions used by buttons. Passwords and tokens stay on this computer and are never sent to tablets.</p></header>
+      <div class="row add-int"><select id="int-type"></select><button class="primary" id="int-add">Add integration</button></div>
+      <div id="int-list"></div>
+      <details class="panel vars-panel"><summary>Live values (variables)</summary><table><tbody id="vars"></tbody></table></details>
+    </section>
+
+    <!-- Alerts -->
+    <section class="tab" data-tab="alerts" hidden>
+      <header class="tab-head"><h1>Alerts</h1><p class="muted">Get notified when something stays wrong for a while, e.g. CPU above 90% for 5 minutes, or the NAS down.</p></header>
+      <div class="panel">
+        <div class="panel-head"><h2>Where alerts go</h2><span class="row" style="max-width:360px"><select id="dest-type"><option value="tablet">Banner on the tablets</option><option value="ntfy">ntfy (phone push)</option><option value="webhook">Webhook (Discord, Slack, Teams, …)</option></select><button id="dest-add">Add</button></span></div>
+        <div id="dest-list"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Rules</h2><button id="rule-add" class="primary">Add rule</button></div>
+        <div id="rule-list"></div>
+      </div>
+      <div class="panel">
+        <h2>History</h2>
+        <table><thead><tr><th>When</th><th>Alert</th><th>Message</th><th>Sent to</th></tr></thead><tbody id="alert-history"></tbody></table>
+      </div>
+    </section>
+
+    <!-- Dashboard widgets -->
+    <section class="tab" data-tab="dashboard" hidden>
+      <header class="tab-head"><h1>Monitoring</h1><p class="muted">Which cards the Monitoring view shows, in this order.</p></header>
+      <ul class="widget-list" id="widget-list"></ul>
+    </section>
+
+    <!-- Screens -->
+    <section class="tab" data-tab="screens" hidden>
+      <header class="tab-head"><h1>Screens</h1><p class="muted">Names shown in the tablet's "Open on" bar for this computer's displays.</p></header>
+      <div class="panel"><table><thead><tr><th>Display</th><th>Size</th><th>Name on the tablet</th></tr></thead><tbody id="screens"></tbody></table></div>
+      <div class="panel">
+        <div class="panel-head"><h2>Window layouts</h2></div>
+        <p class="muted small">Arrange your windows the way you like, then capture them. A "Window layout" button puts them back. Apps that aren't open are skipped. Needs Accessibility permission for tabletdeck.</p>
+        <div class="row" style="max-width:640px;margin-bottom:12px"><input id="layout-name" placeholder="Layout name, e.g. Coding" maxlength="30"><select id="layout-machine"></select><button id="layout-capture" class="primary">Capture current windows</button></div>
+        <table><thead><tr><th>Name</th><th>Machine</th><th>Windows</th><th></th></tr></thead><tbody id="layouts"></tbody></table>
+      </div>
+    </section>
+
+    <!-- Devices -->
+    <section class="tab" data-tab="devices" hidden>
+      <header class="tab-head"><h1>Devices</h1><p class="muted">Tablets, phones and browsers paired with this hub.</p></header>
+      <div class="panel">
+        <div class="panel-head"><h2>Paired devices</h2><button class="primary" id="pair-btn">Pair a device</button></div>
+        <div id="pairing" class="pairing" hidden>
+          <img id="qr" alt="Pairing QR code" width="256" height="256">
+          <div>
+            <p>Scan this with the tablet or phone camera.</p>
+            <p>No camera? Open <code id="manual-url"></code> on the device and enter PIN</p>
+            <p class="pin" id="pin"></p>
+            <p class="muted">Works once. Expires in <span id="countdown"></span>.</p>
+            <button id="pair-cancel">Cancel</button>
+          </div>
+        </div>
+        <table><thead><tr><th>Name</th><th>Paired</th><th>Last seen</th><th></th></tr></thead><tbody id="devices"></tbody></table>
+      </div>
+    </section>
+
+    <!-- Machines -->
+    <section class="tab" data-tab="machines" hidden>
+      <header class="tab-head"><h1>Machines</h1><p class="muted">Computers the tablets can monitor and control.</p></header>
+      <div class="panel">
+        <div class="panel-head"><h2>Machines</h2><button id="enroll-btn">Add a machine</button></div>
+        <div id="enroll" class="enroll" hidden>
+          <p>On the other machine, run this within 15 minutes:</p>
+          <pre id="enroll-cmd"></pre>
+          <button id="enroll-copy">Copy command</button>
+          <p class="muted">Then start it with <code>tabletdeck agent</code>.</p>
+        </div>
+        <table><thead><tr><th>Name</th><th>Status</th><th>Enrolled</th><th></th></tr></thead><tbody id="agents"></tbody></table>
+      </div>
+    </section>
+
+    <!-- Network -->
+    <section class="tab" data-tab="network" hidden>
+      <header class="tab-head"><h1>Network</h1><p class="muted">Who may connect. Everything else is dropped before any data is read. This computer itself is always allowed.</p></header>
+      <div class="panel form">
+        <label class="check"><input type="checkbox" id="net-auto"> Allow the networks this computer is on right now</label>
+        <p class="muted small" id="net-auto-list"></p>
+        <h3>Other networks</h3>
+        <ul class="net-list" id="net-list"></ul>
+        <div class="row"><input id="net-new" placeholder="192.168.50.0/24 or 10.0.0.5" spellcheck="false"><button id="net-add">Add network</button></div>
+        <p class="err" id="net-err"></p>
+        <label class="check"><input type="checkbox" id="net-public"> Allow public internet addresses <span class="warn-text">(not recommended)</span></label>
+      </div>
+      <div class="panel form">
+        <h3>Ports</h3>
+        <div class="row">
+          <label>Tablets <input type="number" id="port" min="1" max="65535"></label>
+          <label>Agents <input type="number" id="agent-port" min="1" max="65535"></label>
+        </div>
+        <p class="muted small">Changing a port needs a hub restart (menu bar → Restart Hub), and tablets must use the new address.</p>
+      </div>
+    </section>
+
+    <!-- Security -->
+    <section class="tab" data-tab="security" hidden>
+      <header class="tab-head"><h1>Security</h1><p class="muted">What buttons may do on this computer. Other machines set this in their own agent.json.</p></header>
+      <div class="panel form">
+        <label class="check"><input type="checkbox" id="allow-shell"> Allow "Run a command" and AppleScript buttons</label>
+        <label class="check"><input type="checkbox" id="allow-scripts"> Allow "Run a script" buttons</label>
+        <label class="check"><input type="checkbox" id="allow-docker"> Allow Docker buttons (start, stop, restart containers)</label>
+        <label class="check"><input type="checkbox" id="allow-mirror"> Allow mirroring windows to tablets, with touch and keyboard control</label>
+        <p class="muted small">A paired tablet can then see any window or screen of this Mac and click and type in it. macOS asks for the Screen Recording permission the first time.</p>
+        <label>Scripts folder <input id="scripts-dir" placeholder="scripts" spellcheck="false"></label>
+        <p class="muted small">Scripts must be inside this folder. Relative paths start from the TabletDeck folder.</p>
+      </div>
+    </section>
+
+    <!-- General -->
+    <section class="tab" data-tab="general" hidden>
+      <header class="tab-head"><h1>General</h1></header>
+      <div class="panel form">
+        <label>Name shown on tablets <input id="g-title" maxlength="40"></label>
+        <label>Default view on a new tablet
+          <select id="g-layout"><option value="home">Dashboard: clock, agenda, weather and music</option><option value="split">Split: monitoring and deck</option><option value="dash">Monitoring only</option><option value="deck">Deck only</option></select>
+        </label>
+      </div>
+      <div class="panel form">
+        <h3>Wall panel</h3>
+        <div class="row">
+          <label>Screensaver <select id="p-saver"><option value="clock">Big clock</option><option value="dim">Black screen</option><option value="off">None</option></select></label>
+          <label>Starts after (minutes without a touch) <input type="number" id="p-idle" min="1" max="240"></label>
+        </div>
+        <p class="muted small">A touch wakes the tablet without pressing anything. Alerts wake it too. To keep the screen itself on, use Fully Kiosk Browser's "Keep screen on".</p>
+        <label class="check"><input type="checkbox" id="g-autopages"> Switch tablet pages automatically to match the app in front (set the apps on each page in Deck)</label>
+      </div>
+      <div class="panel">
+        <h3>Hub</h3>
+        <dl class="facts">
+          <dt>Allowed networks</dt><dd id="networks"></dd>
+          <dt>Tablet address</dt><dd id="addresses"></dd>
+          <dt>Hub certificate</dt><dd><code id="fingerprint"></code></dd>
+        </dl>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="savebar" id="savebar" hidden>
+  <span id="save-msg">Unsaved changes</span>
+  <button id="discard">Discard</button>
+  <button class="primary" id="save">Save</button>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="admin.js"></script>
+</body>
+</html>

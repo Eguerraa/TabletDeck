@@ -1,0 +1,179 @@
+// Command tabletdeck runs the hub, an agent, or helper commands.
+//
+//	tabletdeck hub   [--config hub.json] [--data DIR]   hub + this machine's agent
+//	tabletdeck agent [--data DIR]                          standalone agent
+//	tabletdeck agent enroll --hub HOST:PORT --code CODE --fingerprint sha256:... [--name NAME]
+//	tabletdeck pair  [--config hub.json]                print a pairing QR code and PIN
+//	tabletdeck version
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	qrcode "github.com/skip2/go-qrcode"
+
+	"tabletdeck/internal/agent"
+	"tabletdeck/internal/config"
+	"tabletdeck/internal/hub"
+	"tabletdeck/internal/netguard"
+	"tabletdeck/internal/store"
+)
+
+var version = "dev"
+
+func main() {
+	log.SetFlags(log.Ltime)
+	if len(os.Args) < 2 {
+		usage()
+	}
+	switch os.Args[1] {
+	case "hub":
+		runHub(os.Args[2:])
+	case "agent":
+		if len(os.Args) > 2 && os.Args[2] == "enroll" {
+			runEnroll(os.Args[3:])
+		} else {
+			runAgent(os.Args[2:])
+		}
+	case "pair":
+		runPair(os.Args[2:])
+	case "version":
+		fmt.Println("tabletdeck", version)
+	default:
+		usage()
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `usage:
+  tabletdeck hub   [--config hub.json] [--data DIR]
+  tabletdeck agent [--data DIR]
+  tabletdeck agent enroll --hub HOST:PORT --code CODE --fingerprint sha256:... [--name NAME] [--data DIR]
+  tabletdeck pair  [--config hub.json]
+  tabletdeck version`)
+	os.Exit(2)
+}
+
+func defaultDataDir() string {
+	if d, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(d, "tabletdeck")
+	}
+	return ".tabletdeck"
+}
+
+func signalContext() context.Context {
+	ctx, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	return ctx
+}
+
+func runHub(args []string) {
+	fs := flag.NewFlagSet("hub", flag.ExitOnError)
+	cfgPath := fs.String("config", "hub.json", "hub config file")
+	dataDir := fs.String("data", defaultDataDir(), "folder for state, certificate and icon cache")
+	fs.Parse(args)
+
+	cfg, err := config.WatchHub(*cfgPath, func(err error) { log.Print(err) })
+	if err != nil {
+		log.Fatal(err)
+	}
+	nets, _ := cfg.Get().Networks()
+	policy, err := netguard.NewPolicy(nets, cfg.Get().AllowPublic)
+	if err != nil {
+		log.Fatal(err)
+	}
+	st, err := store.Open(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cert, fp, err := store.HubCert(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	h := hub.New(cfg, st, netguard.NewGuard(policy), *dataDir, fp)
+	ctx := signalContext()
+	h.Run(ctx)
+
+	c := cfg.Get()
+	log.Printf("TabletDeck hub %s; data in %s", version, *dataDir)
+	log.Printf("allowed networks: %s", policy)
+	log.Printf("admin page (this machine only): http://127.0.0.1:%d/admin/", c.Port)
+	for _, a := range netguard.LANAddresses() {
+		log.Printf("tablet UI: http://%s:%d   agents: %s:%d", a, c.Port, a, c.AgentPort)
+	}
+	log.Printf("hub certificate: %s", fp)
+	// Tell the desktop admin app where to find us.
+	info, _ := json.Marshal(map[string]any{"adminUrl": fmt.Sprintf("http://127.0.0.1:%d/admin/", c.Port), "port": c.Port, "pid": os.Getpid()})
+	_ = os.WriteFile(filepath.Join(*dataDir, "hub-info.json"), info, 0o600)
+	if err := h.Serve(ctx, cert); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runAgent(args []string) {
+	fs := flag.NewFlagSet("agent", flag.ExitOnError)
+	dataDir := fs.String("data", defaultDataDir(), "agent data folder (agent.json)")
+	fs.Parse(args)
+	if err := agent.RunRemote(signalContext(), *dataDir); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runEnroll(args []string) {
+	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
+	hubAddr := fs.String("hub", "", "hub address, HOST:AGENTPORT")
+	code := fs.String("code", "", "one-time enrollment code from the admin page")
+	fp := fs.String("fingerprint", "", "hub certificate fingerprint from the admin page")
+	name := fs.String("name", "", "name for this machine (default: computer name)")
+	dataDir := fs.String("data", defaultDataDir(), "agent data folder")
+	fs.Parse(args)
+	if *hubAddr == "" || *code == "" || *fp == "" {
+		log.Fatal("--hub, --code and --fingerprint are required (copy the command from the admin page)")
+	}
+	if err := agent.Enroll(*dataDir, *hubAddr, *code, *fp, *name); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Enrolled. Start the agent with: tabletdeck agent")
+}
+
+// runPair asks the running hub (on this machine) for a pairing offer and prints it.
+func runPair(args []string) {
+	fs := flag.NewFlagSet("pair", flag.ExitOnError)
+	cfgPath := fs.String("config", "hub.json", "hub config file (for the port)")
+	fs.Parse(args)
+	c, err := config.LoadHub(*cfgPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/admin/api/pair", c.Port), bytes.NewReader([]byte("{}")))
+	req.Header.Set("X-TabletDeck", "1")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		log.Fatalf("is the hub running? %v", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var offer struct {
+		URL, PIN, ManualURL string
+		Expires             time.Time
+	}
+	if resp.StatusCode != 200 || json.Unmarshal(b, &offer) != nil {
+		log.Fatalf("hub said: %s", b)
+	}
+	q, _ := qrcode.New(offer.URL, qrcode.Low)
+	fmt.Println(q.ToSmallString(false))
+	fmt.Printf("Scan with the tablet's camera, or open %s and enter PIN %s\n", offer.ManualURL, offer.PIN)
+	fmt.Printf("Valid until %s, one device.\n", offer.Expires.Local().Format("15:04"))
+}

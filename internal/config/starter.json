@@ -1,0 +1,259 @@
+{
+  "title": "TabletDeck",
+  "port": 4787,
+  "agentPort": 4788,
+  "host": "0.0.0.0",
+  "layout": "home",
+  "allowedNetworks": "auto",
+  "extraNetworks": [],
+  "allowPublic": false,
+  "localAgent": {
+    "allowShell": false,
+    "allowScripts": true,
+    "allowMirror": true,
+    "scriptsDir": "scripts"
+  },
+  "widgets": [
+    "clock",
+    "cpu",
+    "memory",
+    "network",
+    "disk",
+    "battery",
+    "volume",
+    "top"
+  ],
+  "pages": [
+    {
+      "name": "Apps",
+      "columns": 4,
+      "buttons": [
+        {
+          "id": "safari",
+          "label": "Safari",
+          "action": {
+            "type": "open_app",
+            "app": "Safari"
+          }
+        },
+        {
+          "id": "mail",
+          "label": "Mail",
+          "action": {
+            "type": "open_app",
+            "app": "Mail"
+          }
+        },
+        {
+          "id": "calendar",
+          "label": "Calendar",
+          "action": {
+            "type": "open_app",
+            "app": "Calendar"
+          }
+        },
+        {
+          "id": "music",
+          "label": "Music",
+          "action": {
+            "type": "open_app",
+            "app": "Music"
+          }
+        },
+        {
+          "id": "notes",
+          "label": "Notes",
+          "action": {
+            "type": "open_app",
+            "app": "Notes"
+          }
+        },
+        {
+          "id": "finder",
+          "label": "Finder",
+          "action": {
+            "type": "open_app",
+            "app": "Finder"
+          }
+        },
+        {
+          "id": "terminal",
+          "label": "Terminal",
+          "action": {
+            "type": "open_app",
+            "app": "Terminal"
+          }
+        },
+        {
+          "id": "settings",
+          "label": "Settings",
+          "action": {
+            "type": "open_app",
+            "app": "System Settings"
+          }
+        }
+      ]
+    },
+    {
+      "name": "System",
+      "columns": 4,
+      "buttons": [
+        {
+          "id": "vol-down",
+          "label": "Vol −",
+          "icon": "vol-down",
+          "action": {
+            "type": "builtin",
+            "name": "volume_down"
+          }
+        },
+        {
+          "id": "vol-up",
+          "label": "Vol +",
+          "icon": "vol-up",
+          "action": {
+            "type": "builtin",
+            "name": "volume_up"
+          }
+        },
+        {
+          "id": "mute",
+          "label": "Mute",
+          "icon": "mute",
+          "color": "#e5484d",
+          "toggle": "muted",
+          "action": {
+            "type": "builtin",
+            "name": "mute_toggle"
+          }
+        },
+        {
+          "id": "mic",
+          "label": "Mic",
+          "icon": "mic",
+          "color": "#e5484d",
+          "toggle": "micMuted",
+          "action": {
+            "type": "builtin",
+            "name": "mic_toggle"
+          }
+        },
+        {
+          "id": "prev",
+          "label": "Previous",
+          "icon": "prev",
+          "action": {
+            "type": "builtin",
+            "name": "media_previous"
+          }
+        },
+        {
+          "id": "play",
+          "label": "Play/Pause",
+          "icon": "play",
+          "action": {
+            "type": "builtin",
+            "name": "media_playpause"
+          }
+        },
+        {
+          "id": "next",
+          "label": "Next",
+          "icon": "next",
+          "action": {
+            "type": "builtin",
+            "name": "media_next"
+          }
+        },
+        {
+          "id": "shot",
+          "label": "Screenshot",
+          "icon": "camera",
+          "action": {
+            "type": "builtin",
+            "name": "screenshot"
+          }
+        },
+        {
+          "id": "sleep",
+          "label": "Screen off",
+          "icon": "moon",
+          "confirm": true,
+          "action": {
+            "type": "builtin",
+            "name": "display_sleep"
+          }
+        },
+        {
+          "id": "mission",
+          "label": "Mission Ctrl",
+          "icon": "grid",
+          "action": {
+            "type": "hotkey",
+            "key": "up",
+            "modifiers": [
+              "ctrl"
+            ]
+          }
+        },
+        {
+          "id": "desktop-l",
+          "label": "Space ←",
+          "icon": "left",
+          "action": {
+            "type": "hotkey",
+            "key": "left",
+            "modifiers": [
+              "ctrl"
+            ]
+          }
+        },
+        {
+          "id": "desktop-r",
+          "label": "Space →",
+          "icon": "right",
+          "action": {
+            "type": "hotkey",
+            "key": "right",
+            "modifiers": [
+              "ctrl"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Files",
+      "columns": 4,
+      "buttons": [
+        {
+          "id": "downloads",
+          "label": "Downloads",
+          "icon": "folder",
+          "action": {
+            "type": "open_path",
+            "path": "~/Downloads"
+          }
+        },
+        {
+          "id": "documents",
+          "label": "Documents",
+          "icon": "folder",
+          "action": {
+            "type": "open_path",
+            "path": "~/Documents"
+          }
+        },
+        {
+          "id": "example-script",
+          "label": "My script",
+          "icon": "terminal",
+          "action": {
+            "type": "script",
+            "path": "example.sh"
+          }
+        }
+      ]
+    }
+  ]
+}

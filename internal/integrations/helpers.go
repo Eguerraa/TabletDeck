@@ -1,0 +1,263 @@
+package integrations
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// poller calls a fetch function now, on a timer and whenever kicked (after an action),
+// and publishes the result.
+type poller struct {
+	kick chan struct{}
+}
+
+func newPoller() poller { return poller{kick: make(chan struct{}, 1)} }
+
+// Kick asks for a refresh soon. Safe to call before the loop starts.
+func (p *poller) Kick() {
+	if p.kick == nil {
+		return
+	}
+	select {
+	case p.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (p *poller) loop(ctx context.Context, env *Env, every time.Duration, fetch func(context.Context) (map[string]any, error)) error {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		v, err := fetch(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		// A fetch may return values and an error together (e.g. one device of several is down).
+		if v != nil {
+			env.SetVars(v)
+		}
+		env.SetError(err)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		case <-p.kick:
+			// Let the device apply the change before reading it back.
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+	}
+}
+
+// httpError is a non-2xx answer.
+type httpError struct {
+	Code int
+	Body string
+}
+
+func (e *httpError) Error() string {
+	if e.Body != "" {
+		return fmt.Sprintf("HTTP %d: %s", e.Code, e.Body)
+	}
+	return fmt.Sprintf("HTTP %d", e.Code)
+}
+
+func statusCode(err error) int {
+	var he *httpError
+	if errors.As(err, &he) {
+		return he.Code
+	}
+	return 0
+}
+
+// jsonAPI is a small JSON-over-HTTP client.
+type jsonAPI struct {
+	base   string
+	client *http.Client
+	auth   func(*http.Request) // adds credentials; may be nil
+}
+
+func newJSONAPI(base string, client *http.Client, auth func(*http.Request)) *jsonAPI {
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	return &jsonAPI{base: strings.TrimRight(strings.TrimSpace(base), "/"), client: client, auth: auth}
+}
+
+// do sends body (if not nil) as JSON and decodes the answer into out (if not nil).
+func (a *jsonAPI) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "TabletDeck")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if a.auth != nil {
+		a.auth(req)
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return shortNetErr(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(data))
+		if len(msg) > 200 {
+			msg = msg[:200] + "…"
+		}
+		return &httpError{Code: resp.StatusCode, Body: msg}
+	}
+	if out == nil || len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("unexpected answer: %w", err)
+	}
+	return nil
+}
+
+// shortNetErr trims Go's long "Get \"http://…\": dial tcp …" errors.
+func shortNetErr(err error) error {
+	s := err.Error()
+	switch {
+	case strings.Contains(s, "connection refused"):
+		return errors.New("connection refused (is it running, and is the address right?)")
+	case strings.Contains(s, "no such host"):
+		return errors.New("unknown host name")
+	case strings.Contains(s, "Client.Timeout") || strings.Contains(s, "i/o timeout") || strings.Contains(s, "deadline exceeded"):
+		return errors.New("timed out")
+	case strings.Contains(s, "no route to host") || strings.Contains(s, "host is down"):
+		return errors.New("no route to host")
+	}
+	return err
+}
+
+// addrURL turns "192.168.1.5" or "192.168.1.5:9123" into "http://192.168.1.5:9123".
+func addrURL(addr string, defPort int) string {
+	addr = strings.TrimRight(strings.TrimSpace(addr), "/")
+	if strings.HasPrefix(addr, "http://") || strings.HasPrefix(addr, "https://") {
+		return addr
+	}
+	if defPort > 0 && !strings.Contains(addr, ":") {
+		addr += ":" + strconv.Itoa(defPort)
+	}
+	return "http://" + addr
+}
+
+// round1 keeps one decimal.
+func round1(f float64) float64 {
+	if f < 0 {
+		return -float64(int(-f*10+0.5)) / 10
+	}
+	return float64(int(f*10+0.5)) / 10
+}
+
+// clampInt limits v to [lo, hi].
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// relative parses "50" (absolute) or "+10" / "-10" (relative to cur).
+func relative(s string, cur int) (int, error) {
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%"))
+	n, err := strconv.Atoi(strings.TrimPrefix(s, "+"))
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a number (use 50, +10 or -10)", s)
+	}
+	if strings.HasPrefix(s, "+") || strings.HasPrefix(s, "-") {
+		return cur + n, nil
+	}
+	return n, nil
+}
+
+// settings decodes env.Settings into v.
+func settings(env *Env, v any) error {
+	if len(env.Settings) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(env.Settings, v); err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	return nil
+}
+
+// fail reports a configuration problem and stops the integration.
+func fail(env *Env, msg string, args ...any) error {
+	err := fmt.Errorf(msg, args...)
+	env.SetError(err)
+	return err
+}
+
+// params decodes action parameters (strings, as the admin app stores them).
+func params(raw json.RawMessage) map[string]string {
+	out := map[string]string{}
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	for k, v := range m {
+		switch x := v.(type) {
+		case string:
+			out[k] = strings.TrimSpace(x)
+		case float64:
+			out[k] = strconv.FormatFloat(x, 'f', -1, 64)
+		case bool:
+			out[k] = strconv.FormatBool(x)
+		}
+	}
+	return out
+}
+
+// named finds an item by name (case-insensitive); empty name means "all".
+func named[T any](items []T, name string, nameOf func(T) string) ([]T, error) {
+	if name == "" {
+		if len(items) == 0 {
+			return nil, errors.New("nothing configured")
+		}
+		return items, nil
+	}
+	for _, it := range items {
+		if strings.EqualFold(nameOf(it), name) || varName(nameOf(it)) == varName(name) {
+			return []T{it}, nil
+		}
+	}
+	return nil, fmt.Errorf("no %q configured", name)
+}
+
+// mmss formats seconds as "mm:ss" (or "h:mm:ss").
+func mmss(sec int) string {
+	if sec < 0 {
+		sec = 0
+	}
+	if sec >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+	}
+	return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
+}

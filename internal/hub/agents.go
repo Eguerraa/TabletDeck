@@ -1,0 +1,129 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"tabletdeck/internal/protocol"
+)
+
+// handleAgent serves wss://hub:agentPort/agent. Agents authenticate with "Bearer id:key".
+func (h *Hub) handleAgent(w http.ResponseWriter, r *http.Request) {
+	ip := remoteIP(r)
+	if h.fails.blocked(ip) {
+		http.Error(w, "too many attempts", http.StatusTooManyRequests)
+		return
+	}
+	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	id, key, _ := strings.Cut(auth, ":")
+	rec, ok := h.Store.CheckAgent(id, key)
+	if !ok {
+		h.fails.note(ip)
+		log.Printf("rejected agent credentials from %s", ip)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(4 << 20) // icons can be ~100 KB
+	defer conn.CloseNow()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	out := make(chan []byte, 32)
+	m := &Machine{
+		Info:    protocol.MachineInfo{ID: rec.ID, Name: rec.Name, Online: true},
+		pending: map[string]chan protocol.Envelope{},
+		close:   cancel,
+		send: func(b []byte) bool {
+			select {
+			case out <- b:
+				return true
+			case <-time.After(5 * time.Second):
+				return false
+			}
+		},
+	}
+
+	h.mu.Lock()
+	if old := h.machines[rec.ID]; old != nil && old.close != nil {
+		log.Printf("agent %q reconnected; dropping the old connection", rec.Name)
+		old.close()
+	}
+	h.machines[rec.ID] = m
+	h.mu.Unlock()
+	log.Printf("agent %q connected from %s", rec.Name, ip)
+	h.broadcastMachines()
+
+	defer func() {
+		h.mu.Lock()
+		if h.machines[rec.ID] == m {
+			delete(h.machines, rec.ID)
+		}
+		h.mu.Unlock()
+		log.Printf("agent %q disconnected", rec.Name)
+		h.Vars.SetAll(varKey(rec.Name), map[string]any{"online": false})
+		h.broadcastMachines()
+	}()
+
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case b := <-out:
+				wctx, c := context.WithTimeout(ctx, 10*time.Second)
+				err := conn.Write(wctx, websocket.MessageText, b)
+				c()
+				if err != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var env protocol.Envelope
+		if json.Unmarshal(data, &env) != nil {
+			continue
+		}
+		switch env.Type {
+		case protocol.TypeHello:
+			var hello protocol.HelloData
+			if json.Unmarshal(env.Data, &hello) == nil {
+				h.mu.Lock()
+				m.Info.OS = hello.OS
+				h.mu.Unlock()
+				h.broadcastMachines()
+			}
+		case protocol.TypeStats:
+			var s protocol.Stats
+			if json.Unmarshal(env.Data, &s) == nil {
+				h.onStats(rec.ID, s)
+			}
+		case protocol.TypeResult:
+			h.mu.Lock()
+			ch := m.pending[env.ID]
+			h.mu.Unlock()
+			if ch != nil {
+				select {
+				case ch <- env:
+				default:
+				}
+			}
+		}
+	}
+}

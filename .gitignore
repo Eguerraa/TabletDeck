@@ -1,0 +1,12 @@
+.data/
+node_modules/
+*.log
+.tdata/
+.tdata-agent/
+bin/
+dist/
+.hub.json.last-good
+.DS_Store
+# runtime config of this machine's hub (location, pages); created from internal/config/starter.json on first run
+hub.json
+req.bin

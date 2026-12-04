@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <title>TabletDeck</title>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect x="3" y="7" width="26" height="18" rx="4" class="lg-frame"/><circle cx="11" cy="16" r="3.6" class="lg-ring"/><rect x="17" y="11.5" width="4" height="4" rx="1" class="lg-key a"/><rect x="22" y="11.5" width="4" height="4" rx="1" class="lg-key"/><rect x="17" y="16.5" width="4" height="4" rx="1" class="lg-key"/><rect x="22" y="16.5" width="4" height="4" rx="1" class="lg-key a"/></svg><span class="dot" id="conn" title="Connection to the hub"></span></span><span id="title">TabletDeck</span></div>
+    <nav class="machines" id="machines" hidden></nav>
+    <nav class="views" id="views">
+      <button data-view="home">Dashboard</button>
+      <button data-view="split">Split</button>
+      <button data-view="dash">Monitoring</button>
+      <button data-view="deck">Deck</button>
+    </nav>
+    <div class="mmenu">
+      <button class="mmenu-btn" id="mirror-open" aria-haspopup="menu" aria-expanded="false" aria-controls="mirror-menu">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+        <span>Screen</span>
+        <svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="mmenu-list" id="mirror-menu" role="menu" hidden>
+        <div class="mmenu-head"><span id="menu-on"></span><div class="mmenu-pcs" id="menu-pcs" role="radiogroup" aria-label="Computer" hidden></div></div>
+        <button role="menuitem" id="menu-extend">
+          <svg viewBox="0 0 24 24"><rect x="2" y="5" width="12" height="9" rx="1.5"/><rect x="16" y="8" width="6" height="9" rx="1.5"/><path d="M6 18h4M8 14v4"/></svg>
+          <b>External screen</b><span>Use this tablet as a second monitor</span>
+        </button>
+        <button role="menuitem" id="menu-apps">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M7 6h.01M10 6h.01"/></svg>
+          <b>Mirror apps</b><span>Show a window, a whole screen or the tablet browser</span>
+        </button>
+      </div>
+    </div>
+    <button class="icon-btn" id="fullscreen" title="Full screen" aria-label="Full screen">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </header>
+
+  <main id="main" class="split">
+    <section class="home" id="home">
+      <div class="aurora" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><span class="grain"></span></div>
+      <div class="h-clock reveal d0">
+        <div class="h-time" id="h-time"><span id="h-hh"></span><span class="h-colon">:</span><span id="h-mm"></span><span class="h-ampm" id="h-ampm"></span></div>
+        <div class="h-date" id="h-date"></div>
+        <div class="h-day" id="h-day"></div>
+        <div class="h-unread" id="h-unread"></div>
+      </div>
+      <div class="h-weather glass reveal d1" id="h-weather"></div>
+      <div class="h-next glass reveal d2" id="h-next"></div>
+      <div class="h-agenda glass reveal d3" id="h-agenda"></div>
+      <div class="h-music glass reveal d4" id="h-music">
+        <div class="np-src" id="np-src"></div>
+        <div class="np-art" id="np-art"><i class="np-img"></i><i class="np-img"></i><div class="np-ph"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div></div>
+        <div class="np-meta">
+          <div class="np-eq" id="np-eq"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="np-text" id="np-text"><div class="np-title" id="np-title">Nothing playing</div><div class="np-artist" id="np-artist"></div></div>
+        </div>
+        <div class="np-bar"><i id="np-bar"></i></div>
+        <div class="np-times"><span id="np-pos"></span><span id="np-dur"></span></div>
+        <div class="np-controls">
+          <button class="np-btn" data-media="previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8zM5 19V5"/></svg></button>
+          <button class="np-btn play" data-media="playpause" aria-label="Play or pause"><svg viewBox="0 0 24 24" id="np-play-icon"><path d="M7 4l13 8-13 8z"/></svg></button>
+          <button class="np-btn" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg></button>
+        </div>
+        <div class="np-vol" id="np-vol" hidden>
+          <button class="np-vbtn" data-media="mute" aria-label="Mute"><svg viewBox="0 0 24 24" id="np-vol-icon"></svg></button>
+          <button class="np-vbtn" data-media="voldown" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+          <div class="np-vbar"><i id="np-vbar"></i></div>
+          <button class="np-vbtn" data-media="volup" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+          <span class="np-vpct" id="np-vpct"></span>
+        </div>
+        <div class="np-note" id="np-note"></div>
+      </div>
+    </section>
+    <section class="dash" id="dash"></section>
+    <section class="deck">
+      <nav class="pages" id="pages"></nav>
+      <div class="screens" id="screens" hidden>
+        <span class="screens-lbl">Open on</span>
+        <div class="screens-list" id="screens-list"></div>
+        <button class="move-btn" id="move-front" title="Move the active window to the selected screen">Move active window</button>
+      </div>
+      <div class="grid" id="grid"></div>
+    </section>
+  </main>
+
+  <div class="pair" id="pair" hidden>
+    <form id="pair-form">
+      <h1>Pair this device</h1>
+      <p id="pair-text">On the computer, open the admin page and click <b>Pair a device</b>. Scan the QR code, or enter the 6-digit PIN here.</p>
+      <input id="pair-name" autocomplete="off" spellcheck="false" placeholder="Device name" maxlength="60">
+      <input id="pair-pin" inputmode="numeric" autocomplete="off" placeholder="PIN" maxlength="6">
+      <button type="submit" id="pair-go">Connect</button>
+      <p class="err" id="pair-err"></p>
+    </form>
+  </div>
+
+  <div class="mirror" id="mirror" hidden>
+    <div class="mirror-pick" id="mirror-pick">
+      <header class="mirror-head">
+        <h2>Mirror apps from <span id="mirror-machine"></span></h2>
+        <label class="mirror-sound"><input type="checkbox" id="mirror-audio" checked> Sound on the tablet</label>
+        <button class="icon-btn" id="mirror-refresh" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+        <button class="icon-btn" id="mirror-close" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div class="mirror-list" id="mirror-list"></div>
+    </div>
+    <div class="mirror-play" id="mirror-play" hidden>
+      <video id="mirror-video" playsinline autoplay></video>
+      <div class="mirror-status" id="mirror-status"></div>
+      <div class="touch-mark" id="touch-mark" hidden></div>
+      <div class="mcursor" id="mcursor" hidden></div>
+      <div class="mirror-stats" id="mirror-stats" hidden></div>
+      <div class="mirror-tools">
+        <span class="mirror-nav" id="mirror-nav" hidden>
+          <button class="icon-btn" id="mirror-nav-back" title="Back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="icon-btn" id="mirror-nav-reload" title="Reload" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+          <button class="icon-btn" id="mirror-nav-go" title="Go to an address or search" aria-label="Go to an address"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+          <button class="icon-btn off" id="mirror-nav-show" title="Show the window on the Mac" aria-label="Show the window on the Mac"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+          <button class="icon-btn" id="mirror-nav-quit" title="Quit the tablet browser" aria-label="Quit the tablet browser"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0"/></svg></button>
+        </span>
+        <button class="icon-btn off" id="mirror-stats-btn" title="Connection details: delay, frame rate, quality" aria-label="Connection details" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 19V11M10 19V5M16 19v-6M22 19H2"/></svg></button>
+        <button class="quality-btn" id="mirror-quality" title="Full quality is sharpest; Lighter streams 75% of the size for less delay" aria-label="Stream quality"></button>
+        <button class="icon-btn" id="mirror-kbd-btn" title="Keyboard" aria-label="Keyboard"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+        <button class="icon-btn" id="mirror-mute" title="Sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM16 9a4 4 0 0 1 0 6"/></svg></button>
+        <button class="icon-btn" id="mirror-back" title="Choose another window" aria-label="Choose another window"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <button class="icon-btn" id="mirror-stop" title="Stop mirroring" aria-label="Stop mirroring"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <textarea id="mirror-kbd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Type on the computer"></textarea>
+    </div>
+  </div>
+
+  <div class="banner" id="banner" role="alert" hidden></div>
+  <div class="saver" id="saver" hidden>
+    <div class="saver-time" id="saver-time"></div>
+    <div class="saver-date" id="saver-date"></div>
+    <div class="saver-info" id="saver-info"></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
