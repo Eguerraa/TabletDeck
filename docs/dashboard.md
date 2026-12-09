@@ -13,7 +13,7 @@ The Dashboard is the first tab in the tablet's top bar. It is meant to sit on th
 - **Weather.** Current conditions, high and low, and the next eight hours with rain chance.
 - **Music.** What's playing, with cover art, progress, previous / play-pause / next, and a volume row (mute, down, up). Drag or tap the progress bar to jump in the track (Spotify, Music, or a browser tab with JavaScript from Apple Events allowed). The volume is the computer's system output volume, so it works for any player.
 
-The background is black with a slow-moving glow behind the content. Its colours come from the cover art or video frame that's playing, or from the weather and the time of day when nothing is. When the song changes, the title fades to the new one and the old cover stays, dimmed, until the new cover arrives and fades in over it; the colours change once, along with it.
+The background is black with a slow-moving glow behind the content. Its colours come from the cover art or video frame that's playing, or from the weather and the time of day when nothing is. When the song changes, the title fades to the new one and the old cover stays, dimmed, until the new cover arrives and fades in over it; the colours change once, along with it. For a YouTube video the colours come from the video's current frame: they change when a new video starts, then follow the picture once a minute while it plays, so a long video with changing scenes shifts colour without the page pulsing on every frame.
 
 The screensaver stays off while the Dashboard is showing. To make it the view a tablet opens with, choose it under General → Layout in the admin page.
 
