@@ -361,6 +361,7 @@ func StripBOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf
 func LoadHub(path string) (*Hub, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		_ = os.MkdirAll(filepath.Dir(path), 0o700)
 		if err = os.WriteFile(path, starter, 0o644); err == nil {
 			b = starter
 		}

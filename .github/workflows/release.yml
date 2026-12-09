@@ -1,0 +1,108 @@
+# Builds the release files when a version tag is pushed, and publishes them as a GitHub Release.
+# Versions are YEAR.MONTH.N: tag v2026.12.1, then v2026.12.2, v2027.1.1 and so on.
+#   git tag v2026.12.1 && git push origin v2026.12.1
+# The files are not signed with an Apple or Microsoft certificate; docs/install.md explains
+# how to open them, and docs/building.md how to build them yourself instead.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, without publishing (e.g. 2026.12.1)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Version
+        run: echo "VERSION=${{ github.event.inputs.version || github.ref_name }}" | sed 's/=v/=/' >> "$GITHUB_ENV"
+      - name: Build TabletDeck.app (Apple silicon and Intel)
+        run: scripts/build-mac-app.sh --release
+      - name: Zip
+        run: ditto -c -k --keepParent dist/TabletDeck.app "TabletDeck-$VERSION-macos.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: 'TabletDeck-*-macos.zip' }
+
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Version
+        run: |
+          $v = '${{ github.event.inputs.version || github.ref_name }}' -replace '^v', ''
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - name: Build the agent
+        run: go build -trimpath -ldflags "-s -w -X main.version=$env:VERSION" -o out/tabletdeck.exe ./cmd/tabletdeck
+      - name: Build the screen capture helper
+        shell: cmd
+        run: helpers\mirror-windows\build.cmd && copy helpers\mirror-windows\tabletdeck-mirror.exe out\
+      - name: Zip
+        run: |
+          Copy-Item scripts/windows/install.ps1, scripts/windows/uninstall.ps1, LICENSE out/
+          Compress-Archive -Path out/* -DestinationPath "TabletDeck-$env:VERSION-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: 'TabletDeck-*-windows-x64.zip' }
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Build and pack
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"; VERSION="${VERSION#v}"
+          for arch in amd64 arm64; do
+            d="tabletdeck-$VERSION-linux-$arch"; mkdir -p "$d"
+            GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$d/tabletdeck" ./cmd/tabletdeck
+            cp scripts/linux/*.service LICENSE "$d/"
+            tar czf "$d.tar.gz" "$d"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: 'tabletdeck-*-linux-*.tar.gz' }
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - name: Release notes
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          # the CHANGELOG section for this version, if there is one
+          awk -v v="$v" '$0 ~ "^## " { p = ($2 == v) ; next } p' CHANGELOG.md > notes.md
+          cat >> notes.md <<'MD'
+
+          ## Downloads
+
+          | File | For |
+          |---|---|
+          | `TabletDeck-…-macos.zip` | The hub and admin app for a Mac (Apple silicon and Intel, macOS 14 or later) |
+          | `TabletDeck-…-windows-x64.zip` | The agent for a Windows 10/11 PC, with `install.ps1` |
+          | `tabletdeck-…-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz` | The hub or agent for Linux |
+
+          These files aren't signed with an Apple or Microsoft certificate, so macOS and Windows warn before opening them the first time. [docs/install.md](https://github.com/${{ github.repository }}/blob/main/docs/install.md) explains each step, and [docs/building.md](https://github.com/${{ github.repository }}/blob/main/docs/building.md) how to build them yourself. Check a download against `SHA256SUMS.txt`.
+          MD
+      - name: Checksums
+        run: cd files && sha256sum * > SHA256SUMS.txt
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" files/* --title "TabletDeck ${GITHUB_REF_NAME#v}" --notes-file notes.md

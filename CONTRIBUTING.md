@@ -15,7 +15,7 @@ Every change has to keep these, because they are the point of the project:
 
 ## Building and testing
 
-You need Go 1.27 or later. On macOS, the Xcode command line tools build the Swift helpers.
+You need Go, at the version in `go.mod` or later. On macOS, the Xcode command line tools build the Swift helpers. [docs/building.md](docs/building.md) has the full build for each OS.
 
 ```bash
 go build ./...
@@ -48,7 +48,8 @@ Tests must not need the network or real services. Use `httptest` servers for HTT
 | `internal/store` | Paired devices, agents, certificate |
 | `internal/mirror` | Mirroring and the tablet browser |
 | `internal/alerts`, `internal/vars` | Alert rules and live variables |
-| `helpers/` | Swift helpers for the calendar and mirroring (macOS) |
+| `helpers/` | Swift helpers for the calendar and mirroring (macOS), and the C++ screen capture helper for Windows (`helpers/mirror-windows`) |
+| `scripts/` | Build, sign and install scripts; `scripts/windows` and `scripts/linux` go into the release files |
 | `web/surface`, `web/admin` | The tablet page and the admin page (plain HTML, CSS and JavaScript, embedded in the binary) |
 
 [docs/how-it-works.md](docs/how-it-works.md) explains how the parts talk to each other.
@@ -64,6 +65,8 @@ Tests must not need the network or real services. Use `httptest` servers for HTT
 Read [docs/writing-an-integration.md](docs/writing-an-integration.md). In short: one file in `internal/integrations`, a definition with fields and actions, values published as `<id>.<name>`, secrets through the secret store, and a test with a fake server.
 
 ## Pull requests
+
+You can't push to this repository directly. Fork it on GitHub, push a branch to your fork, and open a pull request from there; I review it and merge it, or ask for changes in the comments.
 
 - One topic per pull request, with a short description of what changed and how you tested it.
 - Update the docs when behaviour or configuration changes, and add a line to [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,16 @@
+# systemd user service for the TabletDeck hub, for a Linux machine that runs the hub.
+#   cp tabletdeck-hub.service ~/.config/systemd/user/
+#   systemctl --user enable --now tabletdeck-hub
+#   loginctl enable-linger $USER      # keep it running when you're logged out
+# Assumes the binary is in ~/.local/bin; change ExecStart if not.
+[Unit]
+Description=TabletDeck hub
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/tabletdeck hub --config %h/.config/tabletdeck/hub.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

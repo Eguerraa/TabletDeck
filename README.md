@@ -39,15 +39,17 @@ The tablet side is a web page, so any tablet or phone with a current browser wor
 
 ## Quick start (macOS)
 
-You need [Go](https://go.dev/dl/) 1.27 or later and the Xcode command line tools (`xcode-select --install`) for the Swift helpers.
+**Download:** get `TabletDeck-<version>-macos.zip` from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases), drag TabletDeck into Applications and open it. The builds aren't signed with an Apple certificate, so macOS asks you to allow it once; [docs/install.md](docs/install.md) shows how, and covers the Windows and Linux downloads too.
+
+**Or build it yourself:** you need [Go](https://go.dev/dl/) and the Xcode command line tools (`xcode-select --install`).
 
 ```bash
-git clone <this repository's URL> TabletDeck
+git clone https://github.com/Eguerraa/TabletDeck.git
 cd TabletDeck
 scripts/autostart.sh install
 ```
 
-This builds everything into `bin/`, signs it, and installs a LaunchAgent so the hub starts at login. On first run it creates `hub.json` with a few sample pages.
+This builds everything into `bin/`, signs it, and installs a LaunchAgent so the hub starts at login. On first run it creates `hub.json` with a few sample pages. [docs/building.md](docs/building.md) covers building the release app, Windows and Linux.
 
 Then:
 
@@ -73,7 +75,9 @@ More in [docs/security.md](docs/security.md).
 
 Using it:
 
+- [Installing a release](docs/install.md)
 - [Getting started](docs/getting-started.md)
+- [Building from source](docs/building.md)
 - [Setting up the tablet](docs/tablet-setup.md)
 - [Dashboard](docs/dashboard.md)
 - [Buttons and pages](docs/buttons.md)
@@ -104,6 +108,8 @@ Cross-compile the agent for another OS:
 ```bash
 GOOS=windows GOARCH=amd64 go build -o bin/tabletdeck.exe ./cmd/tabletdeck
 ```
+
+Releases are built by GitHub Actions when a version tag is pushed; versions are dates (`2026.12.1`). See [docs/building.md](docs/building.md#how-a-release-is-made).
 
 ## Status
 

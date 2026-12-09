@@ -1,0 +1,15 @@
+# systemd user service for the TabletDeck agent.
+#   cp tabletdeck-agent.service ~/.config/systemd/user/
+#   systemctl --user enable --now tabletdeck-agent
+# Assumes the binary is in ~/.local/bin; change ExecStart if not.
+[Unit]
+Description=TabletDeck agent
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/tabletdeck agent
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,10 +1,13 @@
 # Changelog
 
-Notable changes, newest first. The project has no numbered releases yet; entries are grouped by date.
+Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
 ## Unreleased
 
 First public version.
+
+### Releases
+- Ready-made downloads for macOS (one app with the hub and helpers, Apple silicon and Intel), Windows (the agent with an install script) and Linux, built by GitHub Actions from a version tag. Not signed with an Apple or Microsoft certificate; docs/install.md explains how to open them and docs/building.md how to build them yourself.
 
 ### Tablet
 - A quiet "instrument" look for the tablet and the admin page: black, thin dividing lines and one accent colour taken from what's playing. On the Dashboard, a slow glow in the colours of the cover moves behind the content.

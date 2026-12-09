@@ -8,10 +8,12 @@ TabletDeck has three parts:
 
 All three come from one binary, `tabletdeck`.
 
+This page sets TabletDeck up from the source folder. To use a downloaded release instead, see [Installing a release](install.md); the pairing and permissions sections below apply to both.
+
 ## Requirements
 
 - macOS 12 or later for the hub. The calendar, music and mirroring helpers need macOS 14 or later.
-- [Go](https://go.dev/dl/) 1.27 or later.
+- [Go](https://go.dev/dl/), at the version in `go.mod` or later.
 - Xcode command line tools (`xcode-select --install`) to build the Swift helpers.
 
 ## Install and start at login
@@ -46,7 +48,7 @@ A hand-built binary has no calendar permission text inside it, so the Dashboard 
 scripts/build-mac-app.sh
 ```
 
-This builds `TabletDeck.app` and installs it in /Applications. It opens the admin page in its own window, adds a menu bar icon, and offers to start the hub if it isn't running. Closing the app leaves the hub running.
+This builds `TabletDeck.app` and installs it in /Applications. (`--release` builds the self-contained app that releases use instead; see [Building from source](building.md).) It opens the admin page in its own window, adds a menu bar icon, and offers to start the hub if it isn't running. Closing the app leaves the hub running.
 
 ## Pair a tablet
 

@@ -2,6 +2,8 @@
 
 A Windows PC joins TabletDeck as an agent. The hub keeps running on your Mac (or Linux machine); the PC connects to it, and the tablet can then show its stats, mirror its screen and use the tablet as an external screen for it.
 
+**The quick way:** download the Windows zip from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases) and run its `install.ps1`, as described in [Installing a release](install.md#windows-an-agent). It does steps 1 to 5 below for you. This page explains each step, for building it yourself or doing it by hand.
+
 This guide takes about 20 minutes the first time. You need Windows 10 or 11 (64-bit), an administrator account for a few of the steps, and a hub that is already running (see [Getting started](getting-started.md)).
 
 ## What you get on Windows
