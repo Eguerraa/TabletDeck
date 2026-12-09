@@ -2,7 +2,7 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
-## Unreleased
+## 2026.12.1
 
 First public version.
 
