@@ -21,8 +21,8 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Version
         run: echo "VERSION=${{ github.event.inputs.version || github.ref_name }}" | sed 's/=v/=/' >> "$GITHUB_ENV"
@@ -30,15 +30,15 @@ jobs:
         run: scripts/build-mac-app.sh --release
       - name: Zip
         run: ditto -c -k --keepParent dist/TabletDeck.app "TabletDeck-$VERSION-macos.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: macos, path: 'TabletDeck-*-macos.zip' }
 
   windows:
     runs-on: windows-latest
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Version
         run: |
@@ -53,14 +53,14 @@ jobs:
         run: |
           Copy-Item scripts/windows/install.ps1, scripts/windows/uninstall.ps1, LICENSE out/
           Compress-Archive -Path out/* -DestinationPath "TabletDeck-$env:VERSION-windows-x64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: windows, path: 'TabletDeck-*-windows-x64.zip' }
 
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Build and pack
         run: |
@@ -71,7 +71,7 @@ jobs:
             cp scripts/linux/*.service LICENSE "$d/"
             tar czf "$d.tar.gz" "$d"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: linux, path: 'tabletdeck-*-linux-*.tar.gz' }
 
   publish:
@@ -81,8 +81,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { path: files, merge-multiple: true }
       - name: Release notes
         run: |
