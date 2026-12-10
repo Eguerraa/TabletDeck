@@ -81,7 +81,7 @@ func testManager(t *testing.T) (*Manager, string) {
 	logFile := t.TempDir() + "/input.log"
 	t.Setenv("FAKE_MIRROR_HELPER", "1")
 	t.Setenv("FAKE_MIRROR_LOG", logFile)
-	return &Manager{Helper: exe, sessions: map[string]*session{}}, logFile
+	return &Manager{Helper: exe, sessions: map[string]*session{}, anyOS: true}, logFile
 }
 
 func TestList(t *testing.T) {

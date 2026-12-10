@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	// Time-zone data inside the program: Windows has no zone database unless Go is installed,
+	// so feeds with TZID=Europe/Berlin and the like couldn't be placed in time on a Windows hub.
+	_ "time/tzdata"
 
 	ics "github.com/arran4/golang-ical"
 	"github.com/teambition/rrule-go"

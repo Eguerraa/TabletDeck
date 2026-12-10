@@ -18,6 +18,10 @@ permissions:
   contents: read
 
 jobs:
+  # gofmt, go vet and the tests on Linux, Windows and macOS (ci.yml); nothing is published unless they pass.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   macos:
     runs-on: macos-latest
     steps:
@@ -99,7 +103,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [macos, windows, linux]
+    needs: [checks, macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

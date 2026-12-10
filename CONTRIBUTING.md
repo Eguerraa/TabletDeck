@@ -69,6 +69,7 @@ Read [docs/writing-an-integration.md](docs/writing-an-integration.md). In short:
 You can't push to this repository directly. Fork it on GitHub, push a branch to your fork, and open a pull request from there; I review it and merge it, or ask for changes in the comments.
 
 - One topic per pull request, with a short description of what changed and how you tested it.
+- Every pull request runs the checks in [.github/workflows/ci.yml](.github/workflows/ci.yml): `gofmt`, `go vet` and the tests on Linux, Windows and macOS. They have to pass before it's merged. On Linux, `go test -race` runs too.
 - Update the docs when behaviour or configuration changes, and add a line to [CHANGELOG.md](CHANGELOG.md).
 - Screenshots for UI changes help. Use sample data, never your own calendar, files or network details.
 

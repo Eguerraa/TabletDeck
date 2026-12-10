@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -545,6 +546,9 @@ func TestVLC(t *testing.T) {
 }
 
 func TestMPV(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mpv control uses a Unix socket; macOS and Linux only")
+	}
 	dir, _ := os.MkdirTemp("/tmp", "mpv")
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "s")

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -112,7 +111,7 @@ func (v *vlc) Run(ctx context.Context, env *Env) error {
 	return v.p.loop(ctx, env, time.Duration(cfg.IntervalSec)*time.Second, func(ctx context.Context) (map[string]any, error) {
 		st, err := v.status(ctx, "")
 		if err != nil {
-			if strings.Contains(err.Error(), "connection refused") {
+			if refused(err) {
 				return playerVars(false, "", "", 0, 0, 0), nil // VLC isn't open: not an error
 			}
 			return nil, err

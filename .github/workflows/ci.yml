@@ -1,0 +1,54 @@
+# Checks every pull request and every push to main: formatting, go vet and the tests, on the three
+# systems TabletDeck runs on (each has code only it builds). The release workflow runs it too,
+# and publishes only when it passes.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Run gofmt -w on:"; echo "$unformatted"; exit 1; fi
+      # The desktop app needs WebKitGTK headers on Linux; it's checked on macOS and Windows instead.
+      - name: Vet
+        run: go vet $(go list ./... | grep -v /cmd/tabletdeck-admin)
+      - name: Test (with the race detector)
+        run: go test -race $(go list ./... | grep -v /cmd/tabletdeck-admin)
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Vet
+        run: go vet ./...
+        env: { CGO_ENABLED: '0' }
+      - name: Test
+        run: go test ./...
+        env: { CGO_ENABLED: '0' }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
