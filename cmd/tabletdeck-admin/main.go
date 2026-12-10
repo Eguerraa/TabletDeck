@@ -137,7 +137,7 @@ func main() {
 	switch {
 	case role == roleHub && bundledHub() != "" && !serviceInstalled():
 		go startHub()
-	case role == roleAgent && enrolled() && !agentInstalled():
+	case role == roleAgent && enrolled() && !agentPlistCurrent(): // also rewrites an older plist
 		go startAgent()
 	}
 

@@ -7,10 +7,10 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ### Apps (hub or agent)
 - **Hub or agent…** no longer jumps back to the admin page after 3 seconds on a running hub, so the choice can be made. (#32)
 - **Connect to a different hub** checks the new code before stopping the agent that works, so a wrong or expired code leaves it running. (#33)
-- On the agent page, every action waits while a step runs, and a click during one says so instead of being dropped. (#34)
-- Choosing **As an agent** on a computer that was connected before asks first, naming that hub, and offers to connect to a different one. (#35)
+- On the agent page, the actions are disabled while a step runs, instead of silently doing nothing. Open agent log stays available. (#34)
+- Choosing **As an agent** on a computer that was connected before asks first, naming that hub, and offers to connect to a different one. The question, and the one before switching back to the hub, now show on the Mac too, where the app's web view ignored JavaScript confirm dialogs. (#35)
 - Mac agent mode: restarting the agent or switching mirroring no longer fails with launchctl error 5. (#38)
-- Mac agent mode: an agent removed in the hub, or not enrolled, stops instead of restarting every 10 s, and agent.log is rotated at 10 MB. (#39)
+- Mac agent mode: an agent removed in the hub, or not enrolled, stops instead of restarting every 10 s, and agent.log starts over once it passes 10 MB when the agent starts. (#39)
 - The Mac app says it needs macOS 14, which its helpers do; on an older system the calendar error now says why. (#44)
 
 ### Docs

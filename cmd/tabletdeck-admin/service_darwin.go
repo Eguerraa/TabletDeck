@@ -166,12 +166,18 @@ func agentPlist() string {
 	return filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")
 }
 
+// agentInstalled reports whether this app's agent is set up to run at login.
 func agentInstalled() bool {
 	p := plistProgram(agentPlist())
-	if p == "" || p != bundledHub() {
+	return p != "" && p == bundledHub()
+}
+
+// agentPlistCurrent is agentInstalled with the current settings; an older plist (from before
+// the agent rotated its own log) is rewritten when the agent starts.
+func agentPlistCurrent() bool {
+	if !agentInstalled() {
 		return false
 	}
-	// Plists written before the agent rotated its own log are rewritten.
 	b, _ := os.ReadFile(agentPlist())
 	return strings.Contains(string(b), "<string>--log</string>")
 }
@@ -221,11 +227,12 @@ func startAgent() string {
 	}
 	uid := fmt.Sprint(os.Getuid())
 	job := "gui/" + uid + "/" + agentLabel
-	if !agentInstalled() {
+	if !agentPlistCurrent() {
 		if msg := installAgentService(hub, agentPlist()); msg != "" {
 			return msg
 		}
 		launchctl("bootout", job)
+		waitUnloaded(job)
 	}
 	if _, err := launchctl("kickstart", "-k", job); err == nil {
 		return ""
@@ -253,7 +260,13 @@ func waitUnloaded(job string) {
 	}
 }
 
-func stopAgent() { launchctl("bootout", "gui/"+fmt.Sprint(os.Getuid())+"/"+agentLabel) }
+// stopAgent unloads the agent and waits until launchd has let it go, so a start right after it
+// doesn't find the dying job (kickstart "succeeds" on it, or bootstrap fails with error 5).
+func stopAgent() {
+	job := "gui/" + fmt.Sprint(os.Getuid()) + "/" + agentLabel
+	launchctl("bootout", job)
+	waitUnloaded(job)
+}
 
 func removeAgent() {
 	stopAgent()

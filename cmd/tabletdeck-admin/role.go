@@ -129,8 +129,7 @@ func (u *agentUI) state(role string) agentView {
 // run does an action in the background; the page polls state() for busy and msg.
 func (u *agentUI) run(f func() string) {
 	u.mu.Lock()
-	if u.busy {
-		u.msg = "Wait for the current step to finish, then try again." // #34: say so instead of dropping it
+	if u.busy { // the page disables its actions while a step runs, so this is only a safeguard
 		u.mu.Unlock()
 		return
 	}
@@ -320,11 +319,17 @@ button.b:disabled { opacity: .5; cursor: default; }
   <label class="check"><input type="checkbox" id="mirror2" onchange="setMirror(this.checked)"><span>Allow mirroring<small>The tablet can show this computer's screen and click and type in it.</small></span></label>
   <div class="row">
     <button class="b" onclick="restart()">Restart agent</button>
-    <button class="b" onclick="openLog()">Open agent log</button>
+    <button class="b" data-keep onclick="openLog()">Open agent log</button>
     <button class="b" onclick="show('connect')">Connect to a different hub</button>
   </div>
   <div id="msg2"></div>
   <button class="link" onclick="useHub()">Use this computer as the hub instead</button>
+</section>
+
+<section id="ask" hidden>
+  <h1 id="ask-title"></h1>
+  <p id="ask-text"></p>
+  <div class="row"><button class="b primary" id="ask-yes"></button><button class="b" id="ask-no"></button></div>
 </section>
 
 </main><script>
@@ -345,7 +350,7 @@ async function refresh() {
     if (document.activeElement !== $('mirror2')) $('mirror2').checked = st.allowMirror;
   }
   // While a step runs, every action waits for it (#34).
-  for (const el of document.querySelectorAll('button, input[type=checkbox]')) el.disabled = st.busy;
+  for (const el of document.querySelectorAll('button:not([data-keep]), input[type=checkbox]')) el.disabled = st.busy;
   const m = st.busy ? 'Working…' : st.msg;
   if (view === 'connect') $('msg').textContent = m || '';
   if (view === 'status') $('msg2').textContent = m || '';
@@ -355,7 +360,8 @@ async function choose(r) {
   if (r === 'hub') { await window.tdUseHub(); return; }
   if (st.enrolled && st.role !== 'agent') {
     // An earlier connection is saved on this computer. Say which hub before switching to it (#35).
-    if (confirm('Connect this computer to the hub at ' + (st.hub || 'the saved address') + ' again?\n\nOK: use that hub. Cancel: connect to a different hub.')) {
+    const back = view;
+    if (await ask('Use the hub you connected to before?', 'This computer was an agent of the hub at ' + (st.hub || 'a saved address') + '. Connect to it again, or to a different hub.', 'Use that hub', 'A different hub', back)) {
       await window.tdUseAgent(); show('status');
     } else {
       show('connect');
@@ -368,6 +374,20 @@ async function connect() { await window.tdConnect($('cmd').value, $('name').valu
 async function setMirror(on) { await window.tdMirror(on); }
 async function restart() { await window.tdRestart(); }
 async function openLog() { await window.tdLog(); }
-async function useHub() { if (confirm('Run the hub on this computer instead? It stops being an agent of ' + (st.hub || 'the other hub') + '.')) await window.tdUseHub(); }
+async function useHub() {
+  if (await ask('Run the hub on this computer instead?', 'It stops being an agent of ' + (st.hub || 'the other hub') + '.', 'Run the hub here', 'Cancel', 'status')) await window.tdUseHub();
+}
+// ask shows a question in the page and resolves true or false. The Mac app's web view doesn't
+// show JavaScript's confirm() at all (it answers Cancel at once), so the page asks itself.
+function ask(title, text, yes, no, back) {
+  return new Promise(resolve => {
+    $('ask-title').textContent = title; $('ask-text').textContent = text;
+    $('ask-yes').textContent = yes; $('ask-no').textContent = no;
+    const done = v => { $('ask-yes').onclick = $('ask-no').onclick = null; show(back || 'status'); resolve(v); };
+    $('ask-yes').onclick = () => done(true);
+    $('ask-no').onclick = () => done(false);
+    show('ask');
+  });
+}
 refresh(); setInterval(refresh, 1500);
 </script></body></html>`

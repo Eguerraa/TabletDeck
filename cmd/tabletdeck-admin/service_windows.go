@@ -54,8 +54,9 @@ func taskIsOurs(name string) bool {
 	return strings.Contains(xml, strings.ToLower(bundledHub()))
 }
 
-func serviceInstalled() bool { return taskExists(hubTask) }
-func agentInstalled() bool   { return taskExists(agentTask) && taskIsOurs(agentTask) }
+func serviceInstalled() bool  { return taskExists(hubTask) }
+func agentInstalled() bool    { return taskExists(agentTask) && taskIsOurs(agentTask) }
+func agentPlistCurrent() bool { return agentInstalled() } // the task has no settings to update
 
 const registerScript = `$ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $env:TD_DATA | Out-Null
