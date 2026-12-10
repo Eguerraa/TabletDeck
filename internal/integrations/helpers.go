@@ -140,10 +140,17 @@ func (a *jsonAPI) do(ctx context.Context, method, path string, body, out any) er
 }
 
 // shortNetErr trims Go's long "Get \"http://…\": dial tcp …" errors.
+// refused reports a refused connection. Windows words it differently from macOS and Linux
+// ("No connection could be made because the target machine actively refused it").
+func refused(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "connection refused") || strings.Contains(s, "actively refused")
+}
+
 func shortNetErr(err error) error {
 	s := err.Error()
 	switch {
-	case strings.Contains(s, "connection refused"):
+	case refused(err):
 		return errors.New("connection refused (is it running, and is the address right?)")
 	case strings.Contains(s, "no such host"):
 		return errors.New("unknown host name")

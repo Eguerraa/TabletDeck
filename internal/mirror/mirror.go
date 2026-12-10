@@ -43,6 +43,7 @@ import (
 const MaxSessions = 3
 
 type Manager struct {
+	anyOS      bool   // tests: run the fake helper on systems without a real one
 	Helper     string // path of the capture helper
 	BrowserDir string // profile folder of the tablet browser
 
@@ -67,7 +68,7 @@ func NewManager() *Manager {
 }
 
 func (m *Manager) available() error {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && !m.anyOS {
 		return errors.New("mirroring works only on macOS and Windows for now")
 	}
 	if _, err := os.Stat(m.Helper); err != nil {

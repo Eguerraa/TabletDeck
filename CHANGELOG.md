@@ -7,6 +7,10 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ### Development
 - Pull requests and pushes to main run checks on Linux, Windows and macOS: `gofmt`, `go vet` and the tests (with the race detector on Linux). A release is published only when they pass. (#78)
 
+### Windows
+- Calendar links with named time zones (TZID=Europe/Berlin and the like) work on a Windows hub: the program now carries its own time-zone data, since Windows has none unless Go is installed.
+- A refused connection is recognised in Windows' wording too, so a closed VLC shows as closed and integration errors stay short.
+
 ## 2026.12.2
 
 ### Tablet

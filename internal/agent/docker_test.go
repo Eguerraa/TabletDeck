@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,9 @@ func fakeDocker(t *testing.T) (string, *[]string) {
 }
 
 func TestDocker(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Docker actions use a Unix socket; not on Windows agents yet (#76)")
+	}
 	sock, calls := fakeDocker(t)
 	d := &Docker{socket: sock}
 	ctx := context.Background()
