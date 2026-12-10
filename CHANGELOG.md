@@ -4,6 +4,13 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Tablet
+- An offline computer no longer shows its last CPU, memory and network figures as if they were live. (#45)
+- After the tablet wakes, a dead connection is noticed at once, so the first taps don't wait up to 20 s. (#46)
+- The Monitoring cards aren't rebuilt while they're hidden in the Dashboard or Deck view, and a card is only redrawn when it changed. (#48)
+- A computer connecting or disconnecting no longer rebuilds the Deck: a confirm button keeps waiting for its second tap, and app icons don't reload. (#49)
+- A confirm button's "tap again" lasts its full 2.5 s every time. (#50)
+
 ### Hub
 - When an agent reconnects, the old connection closing no longer clears the new one's values or marks it offline, so button states don't flicker and alerts on `online` don't fire. (#22)
 - A button press or Dashboard read waiting on an agent that drops fails at once ("that machine went offline") instead of after 30 s. (#23)
