@@ -45,10 +45,20 @@ type artEntry struct {
 // every few seconds; while it does, the hub also reads the other machines in the background,
 // so switching machines can show their music at once.
 type nowEntry struct {
-	res      json.RawMessage
-	err      error
-	at       time.Time
+	res      json.RawMessage // the last good answer, kept when a later read fails (#25)
+	okAt     time.Time       // when res was read
+	err      error           // the last read's error, if it failed
+	at       time.Time       // when the last read finished, good or not
 	fetching bool
+}
+
+// store records a read. A failed one keeps the last good answer, so one timeout doesn't leave
+// the tablet with nothing to show when it switches to this machine. Call with hs.mu held.
+func (e *nowEntry) store(res json.RawMessage, err error) {
+	e.err, e.at = err, time.Now()
+	if err == nil {
+		e.res, e.okAt = res, e.at
+	}
 }
 
 const nowCacheFor = time.Minute // a cached answer older than this isn't shown
@@ -57,10 +67,10 @@ const nowCacheFor = time.Minute // a cached answer older than this isn't shown
 // answer is returned instead when there is one.
 func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.RawMessage, error) {
 	hs := &h.home
-	if quick {
+	if quick && h.online(machine) { // an offline machine's last song isn't shown as current
 		hs.mu.Lock()
 		e := hs.now[machine]
-		if e != nil && e.res != nil && time.Since(e.at) < nowCacheFor {
+		if e != nil && e.res != nil && time.Since(e.okAt) < nowCacheFor {
 			res := e.res
 			hs.mu.Unlock()
 			return res, nil
@@ -79,7 +89,7 @@ func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.
 		e = &nowEntry{}
 		hs.now[machine] = e
 	}
-	e.res, e.err, e.at = res, err, time.Now()
+	e.store(res, err)
 	hs.mu.Unlock()
 	return res, err
 }
@@ -112,7 +122,8 @@ func (h *Hub) prefetchOthers(shown string) {
 			defer cancel()
 			res, err := h.Call(ctx, id, protocol.MethodNowPlaying, struct{}{})
 			hs.mu.Lock()
-			e.res, e.err, e.at, e.fetching = res, err, time.Now(), false
+			e.store(res, err)
+			e.fetching = false
 			hs.mu.Unlock()
 			if err == nil {
 				// Fetch the cover too, so it's ready when the tablet switches to this machine.

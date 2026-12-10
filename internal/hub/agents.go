@@ -39,14 +39,18 @@ func (h *Hub) handleAgent(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	out := make(chan []byte, 32)
+	done := make(chan struct{})
 	m := &Machine{
 		Info:    protocol.MachineInfo{ID: rec.ID, Name: rec.Name, Online: true},
 		pending: map[string]chan protocol.Envelope{},
 		close:   cancel,
+		done:    done,
 		send: func(b []byte) bool {
 			select {
 			case out <- b:
 				return true
+			case <-done: // the connection is gone; don't queue into a dead writer
+				return false
 			case <-time.After(5 * time.Second):
 				return false
 			}
@@ -64,11 +68,19 @@ func (h *Hub) handleAgent(w http.ResponseWriter, r *http.Request) {
 	h.broadcastMachines()
 
 	defer func() {
+		close(done) // fail calls waiting on this connection at once (#23)
 		h.mu.Lock()
-		if h.machines[rec.ID] == m {
+		current := h.machines[rec.ID] == m
+		if current {
 			delete(h.machines, rec.ID)
 		}
 		h.mu.Unlock()
+		if !current {
+			// A newer connection from the same agent replaced this one: its values are live,
+			// so leave them alone (#22).
+			log.Printf("agent %q: old connection closed", rec.Name)
+			return
+		}
 		log.Printf("agent %q disconnected", rec.Name)
 		h.Vars.SetAll(varKey(rec.Name), map[string]any{"online": false})
 		h.broadcastMachines()
