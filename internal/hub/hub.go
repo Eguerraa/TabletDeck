@@ -36,6 +36,7 @@ type Machine struct {
 	// remote only
 	send    func([]byte) bool
 	close   func()
+	done    chan struct{} // closed when this connection's handler ends
 	pending map[string]chan protocol.Envelope
 	callSeq atomic.Uint64
 }
@@ -109,6 +110,26 @@ func New(cfg *config.Watcher, st *store.Store, guard *netguard.Guard, dataDir, f
 	return h
 }
 
+// refreshNetworks works out the "auto" networks again every 30 s, so a hub that started before
+// Wi-Fi was up, or a laptop that moved to another network, lets its tablets in (#31).
+func (h *Hub) refreshNetworks(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		p, err := policyFor(h.Cfg.Get())
+		if err != nil || p.String() == h.Guard.Policy().String() {
+			continue
+		}
+		h.Guard.Set(p)
+		log.Printf("networks changed; allowed networks: %s", p)
+	}
+}
+
 func policyFor(c *config.Hub) (*netguard.Policy, error) {
 	nets, err := c.Networks()
 	if err != nil {
@@ -121,6 +142,7 @@ func policyFor(c *config.Hub) (*netguard.Policy, error) {
 func (h *Hub) Run(ctx context.Context) {
 	go h.Local.Run(ctx, func(s protocol.Stats) { h.onStats(LocalID, s) })
 	go h.Alerts.Run(ctx)
+	go h.refreshNetworks(ctx)
 }
 
 func push(xs []float64, v float64) []float64 {
@@ -198,6 +220,9 @@ func (h *Hub) resolveMachine(ref string) string {
 	return ref
 }
 
+// callTimeout is how long Call waits for an agent when the caller sets no deadline.
+var callTimeout = 30 * time.Second
+
 // Call runs a method on a machine and returns the raw JSON result.
 func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (json.RawMessage, error) {
 	pb, err := json.Marshal(params)
@@ -232,14 +257,22 @@ func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (j
 	if !send(b) {
 		return nil, errors.New("that machine is not responding")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// 30 s unless the caller set its own deadline (the first calendar read waits on a
+	// permission prompt and asks for longer).
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+	}
 	select {
 	case env := <-ch:
 		if env.Error != "" {
 			return nil, errors.New(env.Error)
 		}
 		return env.Data, nil
+	case <-m.done:
+		// The connection closed: no answer will come, so say so now instead of after the timeout.
+		return nil, errors.New("that machine went offline")
 	case <-ctx.Done():
 		return nil, errors.New("the machine did not answer in time")
 	}
