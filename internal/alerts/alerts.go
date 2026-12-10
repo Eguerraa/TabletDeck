@@ -42,7 +42,13 @@ type ruleState struct {
 	firing   bool
 	notified bool // the firing message for this episode went out (the cooldown may hold it back)
 	lastSent time.Time
+	missing  time.Time // when the condition's variable went missing, zero while it's there
 }
+
+// missingGrace is how long a firing alert waits, on top of its ForSec, for a missing variable to
+// come back before it counts as over: long enough for an integration to restart after a settings
+// change, short enough that an alert whose integration was removed doesn't fire forever.
+var missingGrace = 2 * time.Minute
 
 type Engine struct {
 	vars    *vars.Store
@@ -106,9 +112,24 @@ func (e *Engine) Evaluate() {
 			res, known := e.vars.EvalKnown(r.When)
 			if !known {
 				// The variable is missing, for example while its integration restarts after a
-				// settings change: neither firing nor back to normal (#62).
+				// settings change: that's neither firing nor back to normal (#62). A rule that
+				// wasn't firing yet starts its ForSec again when the value returns; a firing
+				// one ends after a grace period, since the value may never come back.
+				if st.missing.IsZero() {
+					st.missing = now
+				}
+				if !st.firing {
+					st.since = time.Time{}
+				} else if now.Sub(st.missing) >= time.Duration(r.ForSec)*time.Second+missingGrace {
+					st.firing, st.since = false, time.Time{}
+					if r.Resolved && st.notified {
+						toSend = append(toSend, e.event(r, "resolved", now))
+					}
+					st.notified = false
+				}
 				continue
 			}
+			st.missing = time.Time{}
 			if res {
 				if st.since.IsZero() {
 					st.since = now

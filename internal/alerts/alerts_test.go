@@ -123,3 +123,45 @@ func TestMissingVariableIsNotResolved(t *testing.T) {
 		t.Fatal("the alert stopped firing while its variable was missing")
 	}
 }
+
+// A firing alert whose variable stays missing (its integration was removed, say) ends after the
+// grace period instead of firing forever; a rule that wasn't firing yet restarts its timer.
+func TestMissingVariableEndsAfterGrace(t *testing.T) {
+	old := missingGrace
+	missingGrace = 50 * time.Millisecond
+	defer func() { missingGrace = old }()
+	v := vars.New(nil)
+	sec, _ := integrations.OpenSecrets(t.TempDir())
+	cfg := &config.Alerts{
+		Destinations: []config.AlertDestination{{ID: "tab", Type: "tablet"}},
+		Rules: []config.AlertRule{
+			{ID: "nas", Name: "NAS down", When: "checks.nas.up == false", Resolved: true, Message: "down"},
+			{ID: "slow", Name: "Slow", When: "checks.web.ms > 500", ForSec: 1, Message: "slow"},
+		},
+	}
+	e := New(t.TempDir(), v, sec, func() *config.Alerts { return cfg }, func(Event) {})
+	v.SetAll("checks.nas", map[string]any{"up": false})
+	v.SetAll("checks.web", map[string]any{"ms": 900.0})
+	e.Evaluate()
+	if len(e.Firing()) != 1 {
+		t.Fatalf("firing %v, want the NAS alert only", e.Firing())
+	}
+	v.SetAll("checks.nas", nil)
+	v.SetAll("checks.web", nil)
+	e.Evaluate() // missing: still firing, within the grace period
+	if len(e.Firing()) != 1 {
+		t.Fatal("ended before the grace period")
+	}
+	time.Sleep(80 * time.Millisecond)
+	e.Evaluate()
+	if len(e.Firing()) != 0 {
+		t.Fatal("still firing after the grace period")
+	}
+	// The slow rule's 1 s didn't keep running while its variable was missing.
+	time.Sleep(1 * time.Second)
+	v.SetAll("checks.web", map[string]any{"ms": 900.0})
+	e.Evaluate()
+	if len(e.Firing()) != 0 {
+		t.Fatal("time with the variable missing counted towards ForSec")
+	}
+}
