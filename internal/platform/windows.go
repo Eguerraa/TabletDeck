@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -29,8 +30,9 @@ import (
 // tabletdeck-system helper (C++, next to the binary) covers music, volume and app icons,
 // which need WinRT or COM.
 type win struct {
-	mu   sync.Mutex
-	apps struct {
+	mu     sync.Mutex
+	appsMu sync.Mutex // one Get-StartApps at a time
+	apps   struct {
 		list []startApp
 		at   time.Time
 	}
@@ -43,7 +45,8 @@ type win struct {
 	}
 	art struct {
 		key, data string
-		tries     int
+		tries     int       // cover reads tried for this track
+		last      time.Time // when the last one was tried
 	}
 }
 
@@ -94,6 +97,7 @@ var (
 	pGlobalAlloc               = kernel32.NewProc("GlobalAlloc")
 	pGlobalLock                = kernel32.NewProc("GlobalLock")
 	pGlobalUnlock              = kernel32.NewProc("GlobalUnlock")
+	pGlobalFree                = kernel32.NewProc("GlobalFree")
 	pShellExecuteW             = shell32.NewProc("ShellExecuteW")
 	pGetFileVersionInfoSizeW   = version.NewProc("GetFileVersionInfoSizeW")
 	pGetFileVersionInfoW       = version.NewProc("GetFileVersionInfoW")
@@ -305,8 +309,12 @@ func shellOpen(target string) error {
 
 // startApps lists the Start menu's apps (classic and Store) with their AppIDs, cached for ten minutes.
 func (w *win) startApps(refresh bool) ([]startApp, error) {
+	// One PowerShell at a time: callers that arrive while it runs get its result.
+	w.appsMu.Lock()
+	defer w.appsMu.Unlock()
 	w.mu.Lock()
-	if !refresh && w.apps.list != nil && time.Since(w.apps.at) < 10*time.Minute {
+	fresh := w.apps.list != nil && (time.Since(w.apps.at) < 10*time.Minute && !refresh || time.Since(w.apps.at) < time.Minute)
+	if fresh {
 		l := w.apps.list
 		w.mu.Unlock()
 		return l, nil
@@ -376,11 +384,12 @@ func (w *win) Apps() ([]string, error) {
 
 // OpenApp starts an app from the Start menu by its name, or a program by its path.
 func (w *win) OpenApp(app string) error {
-	if a, ok := w.findApp(app); ok {
-		return shellOpen(`shell:AppsFolder\` + a.AppID)
-	}
+	// A program path doesn't need the Start menu list (reading it starts PowerShell).
 	if strings.ContainsAny(app, `\/`) || strings.HasSuffix(strings.ToLower(app), ".exe") {
 		return shellOpen(expandPath(app))
+	}
+	if a, ok := w.findApp(app); ok {
+		return shellOpen(`shell:AppsFolder\` + a.AppID)
 	}
 	return fmt.Errorf("app %q isn't in the Start menu", app)
 }
@@ -574,6 +583,9 @@ func (w *win) Snippet(text, mode string) error {
 }
 
 func setClipboard(text string) error {
+	// The clipboard belongs to the thread that opened it, so stay on one thread until it's closed.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	u := utf16.Encode([]rune(text + "\x00"))
 	var ok uintptr
 	for i := 0; i < 10; i++ { // another app may hold the clipboard for a moment
@@ -593,11 +605,13 @@ func setClipboard(text string) error {
 	}
 	p, _, _ := pGlobalLock.Call(h)
 	if p == 0 {
+		pGlobalFree.Call(h)
 		return errors.New("out of memory")
 	}
 	copy(unsafe.Slice((*uint16)(*(*unsafe.Pointer)(unsafe.Pointer(&p))), len(u)), u) // p is memory Windows owns
 	pGlobalUnlock.Call(h)
 	if r, _, err := pSetClipboardData.Call(13, h); r == 0 { // CF_UNICODETEXT
+		pGlobalFree.Call(h) // Windows owns the memory only once it accepts it
 		return err
 	}
 	return nil
@@ -729,24 +743,60 @@ type topWindow struct {
 	t    string
 	r    rect
 	zoom bool
+	min  bool // minimized
 }
 
 var ownPID = uint32(os.Getpid())
 
-// topWindows lists the windows a person sees in Alt+Tab, front to back.
-func (w *win) topWindows() []topWindow {
-	var hs []hwnd
-	cb := syscall.NewCallback(func(h hwnd, _ uintptr) uintptr {
-		hs = append(hs, h)
+// Enumeration callbacks are made once: Go keeps every callback it creates and stops the program
+// after about 2000, so making one per call crashed the agent within the hour (#3). Each has its
+// own lock and results, because topWindows calls childProcessExe while it walks its list.
+var (
+	enumMu   sync.Mutex
+	enumList []hwnd
+	enumCB   = syscall.NewCallback(func(h hwnd, _ uintptr) uintptr {
+		enumList = append(enumList, h)
 		return 1
 	})
-	pEnumWindows.Call(cb, 0)
+
+	childMu    sync.Mutex
+	childHost  uint32
+	childFound uint32
+	childCB    = syscall.NewCallback(func(c hwnd, _ uintptr) uintptr {
+		if pid := windowPID(c); pid != childHost {
+			childFound = pid
+			return 0
+		}
+		return 1
+	})
+
+	monMu   sync.Mutex
+	monList []monitorInfoEx
+	monCB   = syscall.NewCallback(func(hm, hdc, lprc, data uintptr) uintptr {
+		mi := monitorInfoEx{cbSize: uint32(unsafe.Sizeof(monitorInfoEx{}))}
+		if r, _, _ := pGetMonitorInfoW.Call(hm, uintptr(unsafe.Pointer(&mi))); r != 0 {
+			monList = append(monList, mi)
+		}
+		return 1
+	})
+)
+
+// topWindows lists the windows a person sees in Alt+Tab, front to back. Minimized ones are
+// left out unless asked for: a saved layout shouldn't record them, but bringing an app forward
+// or putting windows back should find them.
+func (w *win) topWindows(minimized bool) []topWindow {
+	enumMu.Lock()
+	enumList = enumList[:0]
+	pEnumWindows.Call(enumCB, 0)
+	hs := append([]hwnd(nil), enumList...)
+	enumMu.Unlock()
 	var out []topWindow
 	for _, h := range hs {
 		if v, _, _ := pIsWindowVisible.Call(h); v == 0 {
 			continue
 		}
-		if ic, _, _ := pIsIconic.Call(h); ic != 0 {
+		iconic, _, _ := pIsIconic.Call(h)
+		if iconic != 0 && !minimized {
 			continue
 		}
 		if owner, _, _ := pGetWindow.Call(h, 4); owner != 0 { // GW_OWNER
@@ -773,7 +823,8 @@ func (w *win) topWindows() []topWindow {
 		}
 		var r rect
 		pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
-		if r.Right-r.Left < 50 || r.Bottom-r.Top < 50 {
+		// Skip tiny helper windows. A minimized window is a small strip off-screen, so it's exempt.
+		if iconic == 0 && (r.Right-r.Left < 50 || r.Bottom-r.Top < 50) {
 			continue
 		}
 		exe := exePath(pid)
@@ -781,14 +832,22 @@ func (w *win) topWindows() []topWindow {
 		if base == "explorer.exe" && (title == "Program Manager") {
 			continue
 		}
+		app := ""
 		if base == "applicationframehost.exe" {
-			// Store apps (Calculator, Settings…) draw inside a frame host; name them after the app inside.
+			// Store apps (Calculator, Settings…) draw inside a frame host; name them after the app
+			// inside. A minimized one has no app inside the frame (Windows suspends it), so its
+			// title, which is the app's name, stands in.
 			if inner := childProcessExe(h, pid); inner != "" {
 				exe = inner
+			} else {
+				app = title
 			}
 		}
+		if app == "" {
+			app = w.appName(exe)
+		}
 		z, _, _ := pIsZoomed.Call(h)
-		out = append(out, topWindow{h: h, app: w.appName(exe), exe: exe, t: title, r: r, zoom: z != 0})
+		out = append(out, topWindow{h: h, app: app, exe: exe, t: title, r: r, zoom: z != 0, min: iconic != 0})
 	}
 	return out
 }
@@ -796,15 +855,11 @@ func (w *win) topWindows() []topWindow {
 // childProcessExe finds the program behind a Store app's frame window: the child window that
 // belongs to another process.
 func childProcessExe(h hwnd, hostPID uint32) string {
-	var found uint32
-	cb := syscall.NewCallback(func(c hwnd, _ uintptr) uintptr {
-		if pid := windowPID(c); pid != hostPID {
-			found = pid
-			return 0
-		}
-		return 1
-	})
-	pEnumChildWindows.Call(h, cb, 0)
+	childMu.Lock()
+	childHost, childFound = hostPID, 0
+	pEnumChildWindows.Call(h, childCB, 0)
+	found := childFound
+	childMu.Unlock()
 	if found == 0 {
 		return ""
 	}
@@ -813,7 +868,7 @@ func childProcessExe(h hwnd, hostPID uint32) string {
 
 func (w *win) Windows() ([]protocol.Window, error) {
 	var ws []protocol.Window
-	for _, t := range w.topWindows() {
+	for _, t := range w.topWindows(false) {
 		ws = append(ws, protocol.Window{App: t.app, Title: t.t, X: int(t.r.Left), Y: int(t.r.Top),
 			W: int(t.r.Right - t.r.Left), H: int(t.r.Bottom - t.r.Top)})
 	}
@@ -845,7 +900,7 @@ func (t topWindow) matches(app string) bool {
 }
 
 func (w *win) findWindow(app string) (topWindow, bool) {
-	for _, t := range w.topWindows() {
+	for _, t := range w.topWindows(true) {
 		if t.matches(app) {
 			return t, true
 		}
@@ -893,14 +948,14 @@ func (w *win) activate(app string) error {
 }
 
 func place(t topWindow, a protocol.Rect) {
-	if t.zoom {
-		pShowWindow.Call(t.h, 9) // SW_RESTORE: a maximized window ignores the move
+	if t.zoom || t.min {
+		pShowWindow.Call(t.h, 9) // SW_RESTORE: a maximized or minimized window ignores the move
 	}
 	pSetWindowPos.Call(t.h, 0, uintptr(int32(a.X)), uintptr(int32(a.Y)), uintptr(int32(a.W)), uintptr(int32(a.H)), 0x0004|0x0010) // NOZORDER|NOACTIVATE
 }
 
 func (w *win) ApplyLayout(ws []protocol.Window) (int, error) {
-	open := w.topWindows()
+	open := w.topWindows(true)
 	used := map[hwnd]bool{}
 	idx := map[string]int{}
 	moved := 0
@@ -946,15 +1001,11 @@ type monitorInfoEx struct {
 }
 
 func (*win) Displays(names map[string]string) ([]protocol.Display, error) {
-	var mons []monitorInfoEx
-	cb := syscall.NewCallback(func(hm, hdc, lprc, data uintptr) uintptr {
-		mi := monitorInfoEx{cbSize: uint32(unsafe.Sizeof(monitorInfoEx{}))}
-		if r, _, _ := pGetMonitorInfoW.Call(hm, uintptr(unsafe.Pointer(&mi))); r != 0 {
-			mons = append(mons, mi)
-		}
-		return 1
-	})
-	pEnumDisplayMonitors.Call(0, 0, cb, 0)
+	monMu.Lock()
+	monList = monList[:0]
+	pEnumDisplayMonitors.Call(0, 0, monCB, 0)
+	mons := append([]monitorInfoEx(nil), monList...)
+	monMu.Unlock()
 	// The main display first, then left to right.
 	sort.SliceStable(mons, func(i, j int) bool {
 		if (mons[i].flags&1 != 0) != (mons[j].flags&1 != 0) {
@@ -1001,7 +1052,7 @@ func (w *win) OpenAppOnDisplay(app string, d protocol.Display) error {
 
 func (w *win) MoveFrontWindow(d protocol.Display) error {
 	h, _, _ := pGetForegroundWindow.Call()
-	for _, t := range w.topWindows() {
+	for _, t := range w.topWindows(false) {
 		if t.h == h {
 			place(t, d.Area)
 			return nil
@@ -1020,20 +1071,27 @@ func (w *win) NowPlaying() (*protocol.NowPlaying, error) {
 	if np.Title == "" {
 		return &np, nil
 	}
-	// The cover is read once per track and kept; a new track's cover may take a moment to appear.
+	// The cover is read once per track and kept. A new track's cover may take a moment to
+	// appear, so it's tried a few times, at least 2 s apart; every try counts, failed or not, so
+	// a track without a cover doesn't cost a second helper run on every poll (#10).
 	key := np.Player + "\x00" + np.Artist + "\x00" + np.Album + "\x00" + np.Title
 	w.mu.Lock()
 	if w.art.key != key {
-		w.art.key, w.art.data, w.art.tries = key, "", 0
+		w.art.key, w.art.data, w.art.tries, w.art.last = key, "", 0, time.Time{}
 	}
-	need := w.art.data == "" && w.art.tries < 10
+	need := w.art.data == "" && w.art.tries < 5 && time.Since(w.art.last) >= 2*time.Second
+	if need {
+		w.art.tries++
+		w.art.last = time.Now()
+	}
 	w.mu.Unlock()
 	if need {
 		var withArt protocol.NowPlaying
-		if helper(&withArt, "now", "--art") == nil && withArt.Title == np.Title {
+		if helper(&withArt, "now", "--art") == nil && withArt.Title == np.Title && withArt.Art != "" {
 			w.mu.Lock()
-			w.art.tries++
-			w.art.data = withArt.Art
+			if w.art.key == key {
+				w.art.data = withArt.Art
+			}
 			w.mu.Unlock()
 		}
 	}
