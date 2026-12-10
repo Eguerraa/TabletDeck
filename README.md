@@ -42,7 +42,7 @@ The tablet side is a web page, so any tablet or phone with a current browser wor
 
 ## Quick start (macOS)
 
-**Download:** get `TabletDeck-<version>-macos.zip` from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases), drag TabletDeck into Applications and open it. The builds aren't signed with an Apple certificate, so macOS asks you to allow it once; [docs/install.md](docs/install.md) shows how, and covers the Windows and Linux downloads too.
+**Download:** get `TabletDeck-<version>-macos.dmg` from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases), open it, drag TabletDeck onto Applications and open it from there. The builds aren't signed with an Apple certificate, so macOS asks you to allow it once; [docs/install.md](docs/install.md) shows how, and covers the Windows and Linux downloads too.
 
 **Or build it yourself:** you need [Go](https://go.dev/dl/) and the Xcode command line tools (`xcode-select --install`).
 

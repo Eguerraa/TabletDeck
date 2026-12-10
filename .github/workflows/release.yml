@@ -28,10 +28,10 @@ jobs:
         run: echo "VERSION=${{ github.event.inputs.version || github.ref_name }}" | sed 's/=v/=/' >> "$GITHUB_ENV"
       - name: Build TabletDeck.app (Apple silicon and Intel)
         run: scripts/build-mac-app.sh --release
-      - name: Zip
-        run: ditto -c -k --keepParent dist/TabletDeck.app "TabletDeck-$VERSION-macos.zip"
+      - name: Disk image
+        run: scripts/build-mac-dmg.sh "TabletDeck-$VERSION-macos.dmg"
       - uses: actions/upload-artifact@v7
-        with: { name: macos, path: 'TabletDeck-*-macos.zip' }
+        with: { name: macos, path: 'TabletDeck-*-macos.dmg' }
 
   windows:
     runs-on: windows-latest
@@ -118,8 +118,8 @@ jobs:
 
           | File | For |
           |---|---|
-          | `TabletDeck-…-macos.zip` | The hub and admin app for a Mac (Apple silicon and Intel, macOS 14 or later) |
-          | `TabletDeck-…-windows-setup.exe` | The hub and admin app for a Windows 10/11 PC (installer) |
+          | `TabletDeck-…-macos.dmg` | The Mac app, as the hub or as an agent (Apple silicon and Intel, macOS 14 or later): open it and drag TabletDeck to Applications |
+          | `TabletDeck-…-windows-setup.exe` | The Windows app, as the hub or as an agent (Windows 10/11, installer) |
           | `TabletDeck-…-windows-x64.zip` | The agent for a Windows 10/11 PC, with `install.ps1` |
           | `tabletdeck-…-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz` | The hub or agent for Linux |
 

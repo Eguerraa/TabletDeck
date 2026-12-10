@@ -4,7 +4,7 @@ Ready-made builds are on the [Releases page](https://github.com/Eguerraa/TabletD
 
 | File | What it is |
 |---|---|
-| `TabletDeck-<version>-macos.zip` | The Mac app, as the hub or as an agent of another hub, with the calendar and mirroring helpers, for Apple silicon and Intel |
+| `TabletDeck-<version>-macos.dmg` | The Mac app, as a disk image to drag into Applications: as the hub or as an agent of another hub, with the calendar and mirroring helpers, for Apple silicon and Intel |
 | `TabletDeck-<version>-windows-setup.exe` | The Windows app, as the hub or as an agent of another hub, with a tray icon, as an installer |
 | `TabletDeck-<version>-windows-x64.zip` | The agent for a Windows 10/11 PC, with an install script |
 | `tabletdeck-<version>-linux-amd64.tar.gz`, `…-arm64.tar.gz` | The `tabletdeck` program for Linux (hub or agent), with systemd service files |
@@ -16,17 +16,17 @@ The builds aren't signed with an Apple or Microsoft certificate (that costs mone
 
 ## Mac
 
-1. Unzip `TabletDeck-<version>-macos.zip` and drag **TabletDeck** into **Applications**. It has to run from there.
+1. Open `TabletDeck-<version>-macos.dmg` and drag **TabletDeck** onto the **Applications** shortcut next to it. It has to run from Applications. Then eject the disk image.
 2. Open it. macOS says it can't check the app for malicious software. Click **Done**, then open System Settings → Privacy & Security, scroll down and click **Open Anyway** next to the message about TabletDeck. Or, in Terminal:
 
    ```bash
    xattr -dr com.apple.quarantine /Applications/TabletDeck.app
    ```
 
-3. Open TabletDeck again. On first launch it installs the hub as a login item, starts it and shows the admin page. A menu bar icon stays after you close the window.
+3. Open TabletDeck again. On first launch it asks how this Mac should use TabletDeck. Choose **As the hub**: it installs the hub as a login item, starts it and shows the admin page. A menu bar icon stays after you close the window.
 4. Pair the tablet: **Pair a device** in the admin page, then scan the QR code with the tablet. [Getting started](getting-started.md#pair-a-tablet) has the details.
 
-**As an agent instead.** If your hub runs on another computer, choose **Hub or Agent…** in the menu bar icon, then **As an agent**. On the hub's admin page, open **Machines** → **Add a machine**, copy the command it shows and paste it into the Mac's window. The Mac then runs the agent at login instead of the hub, and the window shows whether it's connected. The same menu item switches it back to the hub.
+**As an agent instead.** If your hub runs on another computer, choose **As an agent** on first launch (or later, **Hub or Agent…** in the menu bar icon). On the hub's admin page, open **Machines** → **Add a machine**, copy the command it shows and paste it into the Mac's window. The Mac then runs the agent at login instead of the hub, and the window shows whether it's connected. The same menu item switches it back to the hub.
 
 The hub's settings and data live in `~/Library/Application Support/tabletdeck` (`hub.json` is the configuration). Features that need a macOS permission ask for it the first time; the list is in [Getting started](getting-started.md#macos-permissions). In System Settings the entries are called `tabletdeck-hub`, `tabletdeck-mirror` and `tabletdeck-calendar`.
 

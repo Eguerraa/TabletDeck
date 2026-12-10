@@ -25,7 +25,7 @@ You also need the Xcode command line tools (`xcode-select --install`) for the Sw
 
 Then pick one of these:
 
-- **The app, like a release.** `scripts/build-mac-app.sh --release` builds `dist/TabletDeck.app` with the hub and helpers inside it, for Apple silicon and Intel. Drag it to Applications and open it; it installs and starts the hub on first launch, as described in [Installing a release](install.md#mac-the-hub).
+- **The app, like a release.** `scripts/build-mac-app.sh --release` builds `dist/TabletDeck.app` with the hub and helpers inside it, for Apple silicon and Intel. `scripts/build-mac-dmg.sh` then packs it into `dist/TabletDeck-<version>-macos.dmg`, the disk image a release has. Drag the app to Applications and open it; on first launch it asks whether this Mac is the hub or an agent, as described in [Installing a release](install.md#mac).
 - **From the source folder, for development.** `scripts/autostart.sh install` builds the hub and helpers into `bin/`, signs them and starts the hub at login. It reads `hub.json` in the project folder. Run it again after pulling changes. `scripts/build-mac-app.sh` adds the admin window and menu bar icon on top. [Getting started](getting-started.md) covers this setup.
 
 Use one or the other on a machine, not both: they install the same login item.
