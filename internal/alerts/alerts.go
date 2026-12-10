@@ -40,6 +40,7 @@ type Event struct {
 type ruleState struct {
 	since    time.Time
 	firing   bool
+	notified bool // the firing message for this episode went out (the cooldown may hold it back)
 	lastSent time.Time
 }
 
@@ -102,7 +103,13 @@ func (e *Engine) Evaluate() {
 				st = &ruleState{}
 				e.state[r.ID] = st
 			}
-			if e.vars.Eval(r.When) {
+			res, known := e.vars.EvalKnown(r.When)
+			if !known {
+				// The variable is missing, for example while its integration restarts after a
+				// settings change: neither firing nor back to normal (#62).
+				continue
+			}
+			if res {
 				if st.since.IsZero() {
 					st.since = now
 				}
@@ -114,6 +121,7 @@ func (e *Engine) Evaluate() {
 					}
 					if st.lastSent.IsZero() || now.Sub(st.lastSent) >= cool {
 						st.lastSent = now
+						st.notified = true
 						toSend = append(toSend, e.event(r, "firing", now))
 					}
 				}
@@ -121,9 +129,13 @@ func (e *Engine) Evaluate() {
 				st.since = time.Time{}
 				if st.firing {
 					st.firing = false
-					if r.Resolved {
+					// "Back to normal" only follows a firing message that was sent: when the
+					// cooldown held the firing back, a flapping value would otherwise send
+					// "back to normal" every few seconds (#61).
+					if r.Resolved && st.notified {
 						toSend = append(toSend, e.event(r, "resolved", now))
 					}
+					st.notified = false
 				}
 			}
 		}

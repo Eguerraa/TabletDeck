@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,5 +67,59 @@ func TestFiringDurationCooldownResolve(t *testing.T) {
 	}
 	if h := e.History(); len(h) != 2 || h[0].State != "resolved" {
 		t.Errorf("history: %+v", h)
+	}
+}
+
+// A value flapping around the limit sends one alert and one "back to normal", not a "back to
+// normal" every time it dips while the cooldown holds the next alert back (#61).
+func TestFlappingSendsOneResolve(t *testing.T) {
+	v := vars.New(nil)
+	sec, _ := integrations.OpenSecrets(t.TempDir())
+	cfg := &config.Alerts{
+		Destinations: []config.AlertDestination{{ID: "tab", Type: "tablet"}},
+		Rules:        []config.AlertRule{{ID: "hot", Name: "CPU hot", When: "local.cpu > 90", Resolved: true, Message: "hot"}},
+	}
+	var mu sync.Mutex
+	var states []string
+	e := New(t.TempDir(), v, sec, func() *config.Alerts { return cfg }, func(ev Event) { mu.Lock(); states = append(states, ev.State); mu.Unlock() })
+	for i := 0; i < 5; i++ {
+		v.SetAll("local", map[string]any{"cpu": 95.0})
+		e.Evaluate()
+		v.SetAll("local", map[string]any{"cpu": 10.0})
+		e.Evaluate()
+	}
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(states, ",") != "firing,resolved" {
+		t.Fatalf("sent %v, want one firing and one resolved", states)
+	}
+}
+
+// A variable that's missing for a moment doesn't count as "back to normal" (#62).
+func TestMissingVariableIsNotResolved(t *testing.T) {
+	v := vars.New(nil)
+	sec, _ := integrations.OpenSecrets(t.TempDir())
+	cfg := &config.Alerts{
+		Destinations: []config.AlertDestination{{ID: "tab", Type: "tablet"}},
+		Rules:        []config.AlertRule{{ID: "nas", Name: "NAS down", When: "checks.nas.up == false", Resolved: true, Message: "down"}},
+	}
+	var mu sync.Mutex
+	var states []string
+	e := New(t.TempDir(), v, sec, func() *config.Alerts { return cfg }, func(ev Event) { mu.Lock(); states = append(states, ev.State); mu.Unlock() })
+	v.SetAll("checks.nas", map[string]any{"up": false})
+	e.Evaluate()
+	v.SetAll("checks.nas", nil) // the integration restarts after a settings change
+	e.Evaluate()
+	v.SetAll("checks.nas", map[string]any{"up": false})
+	e.Evaluate()
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(states, ",") != "firing" {
+		t.Fatalf("sent %v, want only the first firing", states)
+	}
+	if len(e.Firing()) != 1 {
+		t.Fatal("the alert stopped firing while its variable was missing")
 	}
 }
