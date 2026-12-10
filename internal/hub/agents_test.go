@@ -63,14 +63,20 @@ func TestReconnectKeepsLiveValues(t *testing.T) {
 	h.mu.RLock()
 	first := h.machines[rec.ID]
 	h.mu.RUnlock()
+	// The values are set before the reconnect, so the old connection's cleanup can't run first
+	// and have them written back afterwards (nothing in the handler writes them on connect).
+	h.Vars.SetAll(varKey("pc"), map[string]any{"online": true, "cpu": 12.0})
 
 	b := dialAgent(t, srv.URL, rec.ID, key)
 	defer b.CloseNow()
 	waitFor(t, "second connection", func() bool { h.mu.RLock(); defer h.mu.RUnlock(); return h.machines[rec.ID] != first })
-	h.Vars.SetAll(varKey("pc"), map[string]any{"online": true, "cpu": 12.0})
 
 	// The hub closes the first connection; wait for its cleanup to run.
-	<-first.done
+	select {
+	case <-first.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first connection was never closed")
+	}
 	time.Sleep(50 * time.Millisecond)
 	if v, ok := h.Vars.Get(varKey("pc") + ".cpu"); !ok || v != 12.0 {
 		t.Fatalf("the old connection's cleanup wiped the live values: cpu=%v %v", v, ok)

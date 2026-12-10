@@ -67,7 +67,7 @@ const nowCacheFor = time.Minute // a cached answer older than this isn't shown
 // answer is returned instead when there is one.
 func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.RawMessage, error) {
 	hs := &h.home
-	if quick {
+	if quick && h.online(machine) { // an offline machine's last song isn't shown as current
 		hs.mu.Lock()
 		e := hs.now[machine]
 		if e != nil && e.res != nil && time.Since(e.okAt) < nowCacheFor {

@@ -121,9 +121,13 @@ func (h *Hub) refreshNetworks(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		p, err := policyFor(h.Cfg.Get())
+		c := h.Cfg.Get()
+		p, err := policyFor(c)
 		if err != nil || p.String() == h.Guard.Policy().String() {
 			continue
+		}
+		if h.Cfg.Get() != c {
+			continue // the config was just reloaded and set its own policy; the next tick checks again
 		}
 		h.Guard.Set(p)
 		log.Printf("networks changed; allowed networks: %s", p)
@@ -220,7 +224,8 @@ func (h *Hub) resolveMachine(ref string) string {
 	return ref
 }
 
-// callTimeout is how long Call waits for an agent when the caller sets no deadline.
+// callTimeout is how long Call waits for an agent when the caller sets no deadline. A test
+// shortens it, so hub tests that change it must not run in parallel.
 var callTimeout = 30 * time.Second
 
 // Call runs a method on a machine and returns the raw JSON result.
