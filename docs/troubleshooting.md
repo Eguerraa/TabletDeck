@@ -2,6 +2,9 @@
 
 ## Where the log is
 
+- **Mac app:** `~/Library/Application Support/tabletdeck/hub.log`, or `agent.log` when the Mac is an agent. The menu bar icon's Show Hub Log (or Show Agent Log) opens it.
+- **Windows app:** `%APPDATA%\tabletdeck\hub.log`, or `agent.log` when the PC is an agent. Right-click the tray icon, then Open hub log (or Open agent log).
+- **Windows agent set up with install.ps1:** `%APPDATA%\tabletdeck\agent.log` (from this version on; run `install.ps1` again to add it to an existing agent).
 - Started with `scripts/autostart.sh install`: `~/Library/Application Support/tabletdeck/hub.log`. Follow it with `scripts/autostart.sh logs`.
 - Started by hand: the log goes to the terminal.
 
@@ -13,6 +16,14 @@ Most problems below leave a line in the log.
 - **Right address and port?** Use the Mac's local address and the surface port (4787 by default), for example `http://192.168.1.20:4787`. The admin page shows the address after you click Pair a device.
 - **Firewall.** If the macOS firewall is on, allow incoming connections for `tabletdeck`.
 - **Wi-Fi client isolation.** Some routers and most guest networks stop devices from talking to each other. Turn it off for the network the tablet uses.
+
+## A computer keeps connecting and disconnecting
+
+The hub's log repeats `agent "name" reconnected; dropping the old connection`, and the computer flickers between online and offline. Two agents with the same identity are running: each one connecting pushes the other off. This happens when the agent runs twice on one computer (for example one started by hand while the sign-in task also runs, or one left over from `install.ps1` next to the app's), or when `agent.json` was copied to a second computer.
+
+- On Windows, the TabletDeck app stops any other agent before it starts its own. To check by hand, open Task Manager → Details, right-click a column heading → Select columns → Command line, and look for more than one `tabletdeck.exe` or `tabletdeck-hub.exe` whose command line has `agent`. End the extra one.
+- On a Mac, check Activity Monitor for two `tabletdeck` agent processes.
+- A copied `agent.json`: remove it on the second computer and add that computer to the hub as a new machine.
 
 ## The tablet shows it's disconnected
 
@@ -66,6 +77,13 @@ If a permission was refused once, macOS won't ask again. Turn it on by hand in S
 **The second monitor lags.** Switch the toolbar's Quality button to Lighter. Put the tablet and the Mac on 5 GHz or 6 GHz Wi-Fi, not 2.4 GHz, and connect the Mac to the router by cable if you can. On a busy network the picture gets softer for a few seconds while the Mac lowers the bitrate; that's on purpose.
 
 **Windows jumped back to the main screen.** Stopping the second monitor (or the hub restarting) removes the display, and macOS moves its windows to the remaining screens.
+
+## Windows
+
+- **"Windows protected your PC."** The installer and programs aren't signed with a Microsoft certificate. Click **More info**, then **Run anyway**.
+- **The window is blank or says WebView2 is missing.** The app uses Microsoft Edge WebView2, which comes with Windows 11 and almost every Windows 10. Install the Evergreen runtime from Microsoft's WebView2 page and open TabletDeck again.
+- **The tablet can't reach a Windows hub, or mirroring a PC stays black.** The installer's firewall rule only allows private networks. In Settings → Network & internet → your connection, set the network to **Private**.
+- **The tray icon is missing.** It may be in the overflow area next to the clock (the ^ arrow); drag it out to keep it visible. TabletDeck starts at sign-in from the Run key the installer adds; open it from the Start menu if it isn't running.
 
 ## Integrations
 

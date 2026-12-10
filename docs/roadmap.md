@@ -64,9 +64,13 @@ Done since: a quality setting, the external screen, and Windows (whole screens a
 
 A desk screen like a stream-deck LCD: clock, next meeting with Join, today's and tomorrow's agenda (Calendar app through EventKit plus ICS feeds), now playing from Spotify or Music with controls, and media keys for other players. Browser tabs (YouTube and the like) are read over AppleScript, because macOS 15.4 closed the system "now playing" API to other apps. Weather and unread counts are there now. Windows music now comes from its media controls (SMTC), which covers Spotify, every browser and most players; a Windows or Linux hub reads the calendar from a Mac agent. Not yet: Firefox on the Mac, and Linux music (MPRIS).
 
-## Phase 4: Windows agent and maintenance
+## Windows (agent, hub and installer done)
 
-Windows agent (service plus per-user helper), disk SMART health, OS updates with a reboot-required badge, power actions, Defender status, event log errors, allowlisted service restarts, winget updates in the user helper, backup status. Windows temperatures only as an opt-in, because the usual driver is flagged by Defender.
+Done: the Windows agent (stats, apps, hotkeys, snippets, window layouts, volume, music through the media controls), a Windows hub, and an installer that sets the PC up as the hub or as an agent, with a tray icon. The Mac app can also run as an agent. Next: Docker buttons on Windows agents, and single-window mirroring and sound.
+
+## Maintenance (planned)
+
+Disk SMART health, OS updates with a reboot-required badge, power actions, Defender status, event log errors, allowlisted service restarts, winget updates, backup status. Windows temperatures only as an opt-in, because the usual driver is flagged by Defender.
 
 ## Not planned
 
