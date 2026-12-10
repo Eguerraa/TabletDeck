@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The version as typed or tagged. Steps read it from the environment rather than having it
+  # pasted into their scripts.
+  RAW_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+
 jobs:
   # gofmt, go vet and the tests on Linux, Windows and macOS (ci.yml); nothing is published unless they pass.
   checks:
@@ -29,7 +34,7 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - name: Version
-        run: echo "VERSION=${{ github.event.inputs.version || github.ref_name }}" | sed 's/=v/=/' >> "$GITHUB_ENV"
+        run: echo "VERSION=${RAW_VERSION#v}" >> "$GITHUB_ENV"
       - name: Build TabletDeck.app (Apple silicon and Intel)
         run: scripts/build-mac-app.sh --release
       - name: Disk image
@@ -46,7 +51,7 @@ jobs:
         with: { go-version-file: go.mod }
       - name: Version
         run: |
-          $v = '${{ github.event.inputs.version || github.ref_name }}' -replace '^v', ''
+          $v = $env:RAW_VERSION -replace '^v', ''
           "VERSION=$v" >> $env:GITHUB_ENV
       - name: Build the agent
         run: go build -trimpath -ldflags "-s -w -X main.version=$env:VERSION" -o out/tabletdeck.exe ./cmd/tabletdeck
@@ -91,7 +96,7 @@ jobs:
         with: { go-version-file: go.mod }
       - name: Build and pack
         run: |
-          VERSION="${{ github.event.inputs.version || github.ref_name }}"; VERSION="${VERSION#v}"
+          VERSION="${RAW_VERSION#v}"
           for arch in amd64 arm64; do
             d="tabletdeck-$VERSION-linux-$arch"; mkdir -p "$d"
             GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$d/tabletdeck" ./cmd/tabletdeck
@@ -116,6 +121,11 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           # the CHANGELOG section for this version, if there is one
           awk -v v="$v" '$0 ~ "^## " { p = ($2 == v) ; next } p' CHANGELOG.md > notes.md
+          # A release without its changelog section would publish with no notes: stop instead (#82).
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no '## $v' section with notes. Rename Unreleased to $v first."
+            exit 1
+          fi
           cat >> notes.md <<'MD'
 
           ## Downloads

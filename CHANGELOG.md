@@ -18,6 +18,17 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - A value hovering around an alert's limit sends one alert and one "Back to normal", not a "Back to normal" every few seconds while the cooldown holds the next alert back. (#61)
 - A variable that's missing for a moment, for example while an integration restarts after you save its settings, no longer counts as "Back to normal". If it stays missing (the integration was removed, the computer is offline), the alert ends after its delay plus 2 minutes instead of firing forever. (#62)
 
+### Windows app
+- The tray icon comes back after Windows Explorer restarts. (#7)
+
+### Releases
+- A release stops instead of publishing without notes when CHANGELOG.md has no section for its version, and the version reaches the build scripts through the environment. (#82)
+
+### Docs
+- Troubleshooting covers Windows (logs, SmartScreen, WebView2, private networks, the tray icon) and a computer that keeps connecting and disconnecting because two agents share one identity. (#88)
+- The roadmap shows the Windows agent, hub and installer as done. (#87)
+- An agent set up with `install.ps1` writes its log to `%APPDATA%\tabletdeck\agent.log`; before, the log went nowhere. Run `install.ps1` again to add it. (#88)
+
 ### Hub
 - When an agent reconnects, the old connection closing no longer clears the new one's values or marks it offline, so button states don't flicker and alerts on `online` don't fire. (#22)
 - A button press or Dashboard read waiting on an agent that drops fails at once ("that machine went offline") instead of after 30 s. (#23)

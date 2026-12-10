@@ -57,7 +57,8 @@ if ($AllowMirror) {
 
 # 4. Start at sign-in, in this user's session (screen capture needs the signed-in desktop), with no window.
 $user = "$env:USERDOMAIN\$env:USERNAME"
-$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless `"$exe`" agent" -WorkingDirectory $InstallDir
+# The agent writes its log to agent.log next to agent.json (the console is headless, so nothing else would keep it).
+$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless `"$exe`" agent --log `"$(Join-Path $data 'agent.log')`"" -WorkingDirectory $InstallDir
 $t = New-ScheduledTaskTrigger -AtLogOn -User $user
 $p = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

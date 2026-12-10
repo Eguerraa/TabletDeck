@@ -155,8 +155,10 @@ func traySetup(window unsafe.Pointer, background bool, handler func(tag int)) {
 	cls := wndClassEx{LpfnWndProc: tray.trayProc, HInstance: hinst, LpszClassName: utf16("TabletDeckTray")}
 	cls.CbSize = uint32(unsafe.Sizeof(cls))
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&cls)))
-	hwndMessage := ^uintptr(2) // HWND_MESSAGE (-3)
-	tray.msgWnd, _, _ = procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(utf16("TabletDeckTray"))), 0, 0, 0, 0, 0, 0, hwndMessage, 0, hinst, 0)
+	// A hidden top-level window rather than a message-only one: message-only windows don't get
+	// broadcasts, so "TaskbarCreated" (Explorer restarted) never arrived and the icon was gone
+	// for good (#7). It's never shown, and WS_EX_TOOLWINDOW keeps it out of Alt+Tab.
+	tray.msgWnd, _, _ = procCreateWindowExW.Call(0x80, uintptr(unsafe.Pointer(utf16("TabletDeckTray"))), 0, 0, 0, 0, 0, 0, 0, 0, hinst, 0)
 
 	// The app icon from the .exe's resources (ID 1), at the small icon size; Windows' default otherwise.
 	cx, _, _ := procGetSystemMetrics.Call(49) // SM_CXSMICON
