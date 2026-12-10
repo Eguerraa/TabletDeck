@@ -10,6 +10,7 @@
 
   let token = store.get('td-token');
   let config = null, machines = [], stats = {}, displays = [];
+  const fronts = {}; // the app in front on each machine, kept while its stats are dropped
   let page = Number(store.get('td-page') || 0);
   let selected = store.get('td-machine') || 'local';
   let target = store.get('td-target') || '';
@@ -99,7 +100,13 @@
     if (ws?.readyState === 1 && Date.now() - lastMsg > 15000) reconnectNow();
   }, 5000);
   // Waking the screen or getting the network back: try at once instead of waiting for the timer.
-  const wakeUp = () => { if (!document.hidden && (!ws || ws.readyState > 1 || retryTimer)) reconnectNow(); };
+  // After Wi-Fi sleep the socket often still says open but is dead; the hub sends stats every
+  // 2 s, so more than 5 s of silence on wake means it's gone (#46).
+  const wakeUp = () => {
+    if (document.hidden) return;
+    const silent = ws?.readyState === 1 && Date.now() - lastMsg > 5000; // open but dead; a socket still opening is left alone
+    if (!ws || ws.readyState > 1 || retryTimer || silent) reconnectNow();
+  };
   document.addEventListener('visibilitychange', wakeUp);
   window.addEventListener('online', wakeUp);
   window.addEventListener('pageshow', wakeUp);
@@ -134,10 +141,17 @@
       case 'machines':
         machines = m.data || [];
         if (!machines.some(x => x.id === selected)) selected = 'local';
-        renderMachines(); renderGrid(); loadDisplays();
+        // An offline machine's last numbers aren't shown as if they were live (#45).
+        for (const x of machines) if (!x.online) delete stats[x.id];
+        // Only the offline marks change: rebuilding the grid would reset a confirm button that's
+        // waiting for its second tap, and reload the app icons (#49).
+        renderMachines(); markOffline(); renderDash(); loadDisplays();
         break;
       case 'stats': {
-        const prevFront = stats[m.machine]?.front;
+        // The app in front is remembered apart from the stats, which are dropped while a machine
+        // is offline: its first stats after reconnecting aren't an app change.
+        const prevFront = fronts[m.machine];
+        fronts[m.machine] = m.data.front;
         stats[m.machine] = m.data;
         if (m.machine === selected || $('#main').classList.contains('dash-only')) renderDash();
         if (m.data.front && m.data.front !== prevFront) autoPage(m.machine, m.data.front);
@@ -297,6 +311,22 @@
     applyStates();
   }
 
+  function markOffline() {
+    document.querySelectorAll('#grid .btn').forEach(el => {
+      const b = config?.pages[page]?.buttons.find(x => x.id === el.dataset.id);
+      if (!b) return;
+      const off = !online(b.machine);
+      // An app icon that failed to load while its machine was away is fetched again when it's back.
+      if (!off && el.classList.contains('offline') && b.appIcon && !el.querySelector('.ic img')) {
+        const ic = el.querySelector('.ic'); ic.classList.add('img'); ic.innerHTML = '';
+        const img = new Image(); img.alt = ''; img.src = `/api/icon/${encodeURIComponent(b.id)}?r=${Date.now()}`;
+        img.onerror = () => { ic.classList.remove('img'); ic.innerHTML = svg('bolt'); };
+        ic.append(img);
+      }
+      el.classList.toggle('offline', off);
+    });
+  }
+
   // Tap, double tap and hold. Double-tap detection waits briefly, so only buttons that
   // have a double-tap action pay that delay.
   const HOLD_MS = 550, DOUBLE_MS = 260;
@@ -324,9 +354,12 @@
   async function press(el, b, gesture = 'tap') {
     if (gesture === 'tap' && b.confirm && !el.classList.contains('arming')) {
       el.classList.add('arming');
-      setTimeout(() => el.classList.remove('arming'), 2500);
+      // One timer per button: an older one mustn't end a newer arming early (#50).
+      clearTimeout(el._armT);
+      el._armT = setTimeout(() => el.classList.remove('arming'), 2500);
       return;
     }
+    clearTimeout(el._armT);
     el.classList.remove('arming', 'ok', 'fail');
     navigator.vibrate?.(gesture === 'hold' ? 30 : 12);
     // The screen picker belongs to the selected machine, so it only applies to its buttons.
@@ -454,6 +487,9 @@
   function renderDash() {
     const dash = $('#dash');
     if (!config) return;
+    // Hidden in the Dashboard and Deck views: nothing to draw, so don't rebuild it every 2 s (#48).
+    const view = $('#main').className;
+    if (view === 'home-only' || view === 'deck-only') return;
     const all = $('#main').classList.contains('dash-only') && machines.length > 1;
     dash.classList.toggle('all', all);
     if (all) {
@@ -471,7 +507,7 @@
       return;
     }
     dash.querySelectorAll(':scope > .mon.panel').forEach(n => n.remove());
-    const s = stats[selected];
+    const s = online(selected) ? stats[selected] : null;
     if (!s) {
       dash.innerHTML = `<div class="card"><h3>${esc(machines.find(m => m.id === selected)?.name || 'Machine')}</h3><div class="sub">${online(selected) ? 'Waiting for data…' : 'Offline'}</div></div>`;
       return;
@@ -483,7 +519,7 @@
       if (!w) { card?.remove(); continue; }
       if (!card) { card = document.createElement('div'); card.dataset.widget = id; dash.append(card); }
       card.className = `card ${w.cls || ''}`;
-      card.innerHTML = w.html;
+      setHTML(card, w.html); // only when it changed
       card.querySelectorAll('.meter > i').forEach(i => { i.style.width = `${i.dataset.w}%`; });
     }
   }
