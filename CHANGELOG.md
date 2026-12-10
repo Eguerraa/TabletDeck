@@ -8,6 +8,11 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - Pull requests and pushes to main run checks on Linux, Windows and macOS: `gofmt`, `go vet` and the tests (with the race detector on Linux). A release is published only when they pass. (#78)
 
 ### Windows
+- The Windows agent no longer crashes after about an hour. It made a new Windows callback every time it listed windows or checked the app in front, and Go stops a program after about 2000; with a Store app such as Calculator in front that took about an hour. (#3)
+- Hotkeys and layouts find minimized windows: a hotkey for a minimized app brings it back instead of opening a second copy, and a layout restores and places it. (#4)
+- Paste snippets no longer fail now and then: the clipboard is opened, filled and closed on one Windows thread, and its memory is freed if Windows refuses it. (#5)
+- Opening a program by its path no longer lists the Start menu first, and the list is read again at most once a minute, by one PowerShell at a time. (#8)
+- The music card starts one helper process per poll: a track's cover is tried at most five times, at least 2 s apart. (#10)
 - Calendar links with named time zones (TZID=Europe/Berlin and the like) work on a Windows hub: the program now carries its own time-zone data, since Windows has none unless Go is installed.
 - A refused connection is recognised in Windows' wording too, so a closed VLC shows as closed and integration errors stay short.
 
