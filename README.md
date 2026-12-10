@@ -29,7 +29,7 @@ Everything runs on your own network. No account, no cloud service and nothing to
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Hub | yes | builds, not tested | builds, not tested |
+| Hub | yes | yes, with an installer and tray icon (new, experimental) | yes, no desktop app |
 | Agent: stats | yes | yes | yes |
 | Agent: actions (apps, hotkeys, windows) | yes | not yet | not yet |
 | Dashboard calendar and music | yes (macOS 14+) | no | no |

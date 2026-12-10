@@ -5,6 +5,7 @@ Ready-made builds are on the [Releases page](https://github.com/Eguerraa/TabletD
 | File | What it is |
 |---|---|
 | `TabletDeck-<version>-macos.zip` | The Mac app: the hub, the admin window and the calendar and mirroring helpers, for Apple silicon and Intel |
+| `TabletDeck-<version>-windows-setup.exe` | The Windows app: the hub, the admin window and a tray icon, as an installer |
 | `TabletDeck-<version>-windows-x64.zip` | The agent for a Windows 10/11 PC, with an install script |
 | `tabletdeck-<version>-linux-amd64.tar.gz`, `…-arm64.tar.gz` | The `tabletdeck` program for Linux (hub or agent), with systemd service files |
 | `SHA256SUMS.txt` | Checksums to check a download against |
@@ -39,6 +40,25 @@ launchctl bootout gui/$(id -u)/com.local.tabletdeck.menubar
 rm ~/Library/LaunchAgents/com.local.tabletdeck.plist ~/Library/LaunchAgents/com.local.tabletdeck.menubar.plist
 rm -rf /Applications/TabletDeck.app "$HOME/Library/Application Support/tabletdeck"
 ```
+
+## Windows (the hub)
+
+Use this when the PC runs the hub and your other computers, a Mac for example, connect to it as agents.
+
+1. Run `TabletDeck-<version>-windows-setup.exe`. Windows SmartScreen says it protected your PC: click **More info**, then **Run anyway**. That's the missing Microsoft signature.
+2. The installer asks for administrator rights, to install into Program Files and add a firewall rule for private networks.
+3. At the end, leave **Open TabletDeck** ticked. On first launch the app sets the hub to start at every sign-in (a Task Scheduler task called "TabletDeck hub"), starts it and shows the admin page.
+4. Pair the tablet with **Pair a device**, then add your other computers under **Machines** → **Add a machine**. On a Mac, that means the agent; see [Several computers](multiple-machines.md).
+
+TabletDeck's icon sits in the notification area next to the clock. Click it to open the window, or right-click for the menu: pair a device, start or stop the hub, open its log, quit. Closing the window leaves the icon and the hub running. The hub's settings are in `%APPDATA%\tabletdeck` (`hub.json`), and the log in `%APPDATA%\tabletdeck\hub.log`.
+
+What a Windows hub does differently: the Dashboard's music and unread counts come from the computer picked in the tablet's top bar, so pick your Mac there. The Dashboard calendar still reads only the hub's own machine, so use calendar links (ICS) under Integrations until that changes. Button actions such as opening apps or pressing hotkeys work on Mac agents, not yet on the Windows PC itself. Mirroring the PC's screen works as described in [Installing the agent on Windows](windows.md), including the Virtual Display Driver for the external screen.
+
+The app needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11 and is on almost every Windows 10 PC; it says so if it's missing.
+
+**Updating:** run the new installer. It stops the hub, replaces the files and starts it again; settings are kept.
+
+**Removing it:** Settings → Apps → TabletDeck → Uninstall. It removes the sign-in task and the firewall rule. Your settings stay in `%APPDATA%\tabletdeck`; delete that folder too for a clean slate.
 
 ## Windows (an agent)
 

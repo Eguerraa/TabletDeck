@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Windows
+- A Windows app for running the hub on a PC: `TabletDeck-<version>-windows-setup.exe` installs the hub, the admin window and a tray icon. On first launch it sets the hub to start at sign-in. The tray menu opens the admin page, pairs a device, starts and stops the hub and opens its log. Dashboard music, calendar and button actions such as opening apps still need a Mac agent.
+- `tabletdeck hub` and `tabletdeck agent` take `--log FILE`, for runs without a terminal.
+
 ## 2026.12.1
 
 First public version.

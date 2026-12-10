@@ -10,3 +10,6 @@ dist/
 # runtime config of this machine's hub (location, pages); created from internal/config/starter.json on first run
 hub.json
 req.bin
+
+# generated Windows resources (packaging/windows/resources.cmd)
+*.syso

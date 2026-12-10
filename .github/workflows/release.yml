@@ -49,12 +49,32 @@ jobs:
       - name: Build the screen capture helper
         shell: cmd
         run: helpers\mirror-windows\build.cmd && copy helpers\mirror-windows\tabletdeck-mirror.exe out\
-      - name: Zip
+      - name: Zip the agent
         run: |
           Copy-Item scripts/windows/install.ps1, scripts/windows/uninstall.ps1, LICENSE out/
           Compress-Archive -Path out/* -DestinationPath "TabletDeck-$env:VERSION-windows-x64.zip"
+      - name: Build the Windows app (hub, admin window and tray icon)
+        run: |
+          New-Item -ItemType Directory -Force out/app | Out-Null
+          go build -trimpath -ldflags "-s -w -X main.version=$env:VERSION" -o out/app/tabletdeck-hub.exe ./cmd/tabletdeck
+          cmd /c "packaging\windows\resources.cmd $env:VERSION"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:CGO_ENABLED = '0'
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o out/app/TabletDeck.exe ./cmd/tabletdeck-admin
+          Copy-Item out/tabletdeck-mirror.exe, LICENSE out/app/
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DVersion=$env:VERSION" "/DSource=..\..\out\app" packaging\windows\TabletDeck.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Move-Item "out/TabletDeck-$env:VERSION-windows-setup.exe" .
       - uses: actions/upload-artifact@v7
-        with: { name: windows, path: 'TabletDeck-*-windows-x64.zip' }
+        with:
+          name: windows
+          path: |
+            TabletDeck-*-windows-x64.zip
+            TabletDeck-*-windows-setup.exe
 
   linux:
     runs-on: ubuntu-latest
@@ -96,6 +116,7 @@ jobs:
           | File | For |
           |---|---|
           | `TabletDeck-…-macos.zip` | The hub and admin app for a Mac (Apple silicon and Intel, macOS 14 or later) |
+          | `TabletDeck-…-windows-setup.exe` | The hub and admin app for a Windows 10/11 PC (installer) |
           | `TabletDeck-…-windows-x64.zip` | The agent for a Windows 10/11 PC, with `install.ps1` |
           | `tabletdeck-…-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz` | The hub or agent for Linux |
 

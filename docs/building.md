@@ -42,6 +42,18 @@ Copy-Item helpers\mirror-windows\tabletdeck-mirror.exe, scripts\windows\install.
 
 The `out` folder then holds the same files as the Windows release zip. Install from it with `install.ps1` as in [Installing a release](install.md#windows-an-agent), or by hand as in [Installing the agent on Windows](windows.md).
 
+**The Windows app** (hub, admin window and tray icon) needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6 as well, for the installer:
+
+```powershell
+go build -trimpath -ldflags "-s -w" -o out\app\tabletdeck-hub.exe .\cmd\tabletdeck
+.\packaging\windows\resources.cmd            # icon, manifest and version for TabletDeck.exe (optional)
+$env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H windowsgui" -o out\app\TabletDeck.exe .\cmd\tabletdeck-admin
+Copy-Item helpers\mirror-windows\tabletdeck-mirror.exe, LICENSE out\app\
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\windows\TabletDeck.iss
+```
+
+The installer lands in `out`. The admin app on Windows is pure Go (it uses [go-webview2](https://github.com/jchv/go-webview2)), so `TabletDeck.exe` also cross-compiles from a Mac or Linux machine with `GOOS=windows CGO_ENABLED=0`; only the icon resource and the installer need Windows.
+
 `tabletdeck.exe` can also be built on a Mac or Linux machine: `GOOS=windows GOARCH=amd64 go build -o tabletdeck.exe ./cmd/tabletdeck`. The capture helper can't; it needs the Microsoft compiler.
 
 ## Linux
