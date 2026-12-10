@@ -295,7 +295,9 @@ func (*darwin) CalendarEvents(days int) ([]protocol.CalEvent, error) {
 		}
 	})
 	defer timer.Stop()
-	out, _ := cmd.Output()
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, runErr := cmd.Output()
 	var res struct {
 		Events []struct {
 			protocol.CalEvent
@@ -305,7 +307,13 @@ func (*darwin) CalendarEvents(days int) ([]protocol.CalEvent, error) {
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(out, &res); err != nil {
-		return nil, fmt.Errorf("calendar helper: %s", strings.TrimSpace(string(out)))
+		// Say why: a helper that can't even start (macOS older than 14, a damaged app) prints
+		// nothing on stdout, which used to leave "calendar helper: " with nothing after it.
+		why := strings.TrimSpace(string(out) + " " + stderr.String())
+		if why == "" && runErr != nil {
+			why = runErr.Error()
+		}
+		return nil, fmt.Errorf("calendar helper: %s", why)
 	}
 	if res.Error != "" {
 		return nil, errors.New(res.Error)

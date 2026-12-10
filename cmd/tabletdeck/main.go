@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -147,6 +148,13 @@ func runAgent(args []string) {
 	fs.Parse(args)
 	logTo(*logFile)
 	if err := agent.RunRemote(signalContext(), *dataDir); err != nil {
+		// Removed by the hub, or not enrolled (agent.json missing; this is the only file error
+		// that reaches here): restarting won't help, so exit cleanly and let launchd leave it
+		// stopped (its KeepAlive restarts only after a failure).
+		if errors.Is(err, agent.ErrRevoked) || errors.Is(err, os.ErrNotExist) {
+			log.Print(err)
+			return
+		}
 		log.Fatal(err)
 	}
 }

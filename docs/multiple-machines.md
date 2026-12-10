@@ -9,18 +9,20 @@ The Mac and Windows apps do the setup below for you: choose **As an agent** (in 
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Stats: CPU, memory, disk, network | yes | yes | yes |
-| Stats: battery, volume, top processes | yes | no | no |
+| Stats: battery, volume, top processes | yes | yes | no |
 | Docker containers as values and buttons | yes | not yet | yes |
-| Opening apps, URLs and folders | yes | not yet | not yet |
-| Hotkeys, snippets, window placement | yes | not yet | not yet |
-| Volume, media keys, screenshot, display sleep | yes | not yet | not yet |
+| Opening apps, URLs and folders | yes | yes | not yet |
+| Hotkeys, snippets, window placement | yes | yes | not yet |
+| Volume, media keys, screenshot, display sleep | yes | yes | not yet |
 | Shortcuts, AppleScript | yes | no | no |
 | `shell` and `script` actions | yes | yes | yes |
-| Dashboard calendar and music | yes | no | no |
+| Dashboard music | yes | yes | not yet |
+| Dashboard calendar (the Calendar app) | yes | no, read from a Mac or calendar links | no, read from a Mac or calendar links |
+| Dashboard unread counts | yes | no | no |
 | Mirroring a whole screen, external screen | yes | yes | no |
-| Mirroring one window, tablet browser | yes | no | no |
+| Mirroring one window, tablet browser | yes | not yet | no |
 
-Windows and Linux actions are on the [roadmap](roadmap.md).
+Any of the three can run the hub. Linux actions and music, and the rest of Windows mirroring, are on the [roadmap](roadmap.md).
 
 ## Adding a computer
 

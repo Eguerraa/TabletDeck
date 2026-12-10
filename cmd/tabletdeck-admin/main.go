@@ -137,7 +137,7 @@ func main() {
 	switch {
 	case role == roleHub && bundledHub() != "" && !serviceInstalled():
 		go startHub()
-	case role == roleAgent && enrolled() && !agentInstalled():
+	case role == roleAgent && enrolled() && !agentPlistCurrent(): // also rewrites an older plist
 		go startAgent()
 	}
 
@@ -145,6 +145,9 @@ func main() {
 	w := newView("TabletDeck", 1180, 820)
 	defer w.Destroy()
 	showingAdmin, showingAgent := false, false
+	// pinned keeps the choice page or a message on screen: the status loop otherwise switches
+	// the window to the admin page as soon as it sees the hub running (#32).
+	pinned := false
 	load := func(fragment string) {
 		if getRole() != roleHub {
 			if !showingAgent {
@@ -168,12 +171,12 @@ func main() {
 		roleMu.Unlock()
 		traySetRole(r == roleAgent)
 		if r == roleHub {
-			w.Dispatch(func() { showingAgent = false; load("") })
+			w.Dispatch(func() { showingAgent, pinned = false, false; load("") })
 		}
 	}
 	askRole := func() {
 		w.SetHtml(strings.Replace(agentPage, "let st = {}, view = '', start = location.hash.slice(1);", "let st = {}, view = '', start = 'choose';", 1))
-		showingAgent, showingAdmin = true, false
+		showingAgent, showingAdmin, pinned = true, false, true
 		trayShowWindow()
 	}
 
@@ -195,11 +198,15 @@ func main() {
 		agent := getRole() == roleAgent
 		switch tag {
 		case tagOpen:
+			if pinned {
+				pinned, showingAgent = false, false
+			}
 			if !showingAdmin {
 				load("")
 			}
 			trayShowWindow()
 		case tagPair:
+			pinned, showingAgent = false, false
 			load("#pair")
 			trayShowWindow()
 		case tagStart:
@@ -223,7 +230,7 @@ func main() {
 		case tagRole:
 			if !canAgent {
 				w.SetHtml(strings.Replace(offlinePage, "<h1>The TabletDeck hub isn't running</h1>", "<h1>This copy runs only as the hub</h1><p>Hub or agent needs the TabletDeck app from a release. From a source checkout, run <code>tabletdeck agent</code> instead (docs/multiple-machines.md).</p>", 1))
-				showingAdmin, showingAgent = false, false
+				showingAdmin, showingAgent, pinned = false, false, true
 				trayShowWindow()
 				return
 			}
@@ -267,9 +274,9 @@ func main() {
 				}
 				traySetStatus(fmt.Sprintf("Hub running · %d device%s · %d machine%s online",
 					len(s.Devices), plural(len(s.Devices)), online, plural(online)), true)
-				if !showingAdmin && getRole() == roleHub && (!*background || hasTray) {
+				if !showingAdmin && !pinned && getRole() == roleHub && (!*background || hasTray) {
 					w.Dispatch(func() {
-						if !showingAdmin && getRole() == roleHub {
+						if !showingAdmin && !pinned && getRole() == roleHub {
 							load("")
 						}
 					})

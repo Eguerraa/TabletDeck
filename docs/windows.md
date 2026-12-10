@@ -1,6 +1,6 @@
 # Installing the agent on Windows
 
-A Windows PC joins TabletDeck as an agent. The hub keeps running on your Mac (or Linux machine); the PC connects to it, and the tablet can then show its stats, mirror its screen and use the tablet as an external screen for it.
+A Windows PC joins TabletDeck as an agent: the hub runs on another computer (a Mac, another PC or a Linux machine), the PC connects to it, and the tablet can then show its stats, run its buttons, play its music on the Dashboard, mirror its screen and act as an external screen for it.
 
 This page sets up an agent by hand, without the app. The Windows installer does it for you, as the hub or as an agent; see [Installing a release](install.md#windows-hub-or-agent).
 

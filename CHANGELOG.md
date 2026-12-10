@@ -11,6 +11,20 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - A failed background read keeps the last music a computer reported, so switching to it on the Dashboard doesn't show nothing. (#25)
 - With allowed networks set to "auto", the hub checks the networks it's on every 30 s, so a hub that started before Wi-Fi was up, or a laptop that changed networks, lets its tablets in. (#31)
 
+### Apps (hub or agent)
+- **Hub or agent…** no longer jumps back to the admin page after 3 seconds on a running hub, so the choice can be made. (#32)
+- **Connect to a different hub** checks the new code before stopping the agent that works, so a wrong or expired code leaves it running. (#33)
+- On the agent page, the actions are disabled while a step runs, instead of silently doing nothing. Open agent log stays available. (#34)
+- Choosing **As an agent** on a computer that was connected before asks first, naming that hub, and offers to connect to a different one. The question, and the one before switching back to the hub, now show on the Mac too, where the app's web view ignored JavaScript confirm dialogs. (#35)
+- Mac agent mode: restarting the agent or switching mirroring no longer fails with launchctl error 5. (#38)
+- Mac agent mode: an agent removed in the hub, or not enrolled, stops instead of restarting every 10 s, and agent.log starts over once it passes 10 MB when the agent starts. (#39)
+- The Mac app says it needs macOS 14, which its helpers do; on an older system the calendar error now says why. (#44)
+
+### Docs
+- The "What works where" table and the install pages match what Windows does now. (#85)
+- The Mac uninstall steps also remove the agent. (#86)
+- The Windows install steps no longer repeat step 4. (#89)
+
 ### Development
 - Pull requests and pushes to main run checks on Linux, Windows and macOS: `gofmt`, `go vet` and the tests (with the race detector on Linux). A release is published only when they pass. (#78)
 
