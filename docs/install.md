@@ -38,8 +38,9 @@ The hub's settings and data live in `~/Library/Application Support/tabletdeck` (
 
 ```bash
 launchctl bootout gui/$(id -u)/com.local.tabletdeck
+launchctl bootout gui/$(id -u)/com.local.tabletdeck.agent
 launchctl bootout gui/$(id -u)/com.local.tabletdeck.menubar
-rm ~/Library/LaunchAgents/com.local.tabletdeck.plist ~/Library/LaunchAgents/com.local.tabletdeck.menubar.plist
+rm -f ~/Library/LaunchAgents/com.local.tabletdeck.plist ~/Library/LaunchAgents/com.local.tabletdeck.agent.plist ~/Library/LaunchAgents/com.local.tabletdeck.menubar.plist
 rm -rf /Applications/TabletDeck.app "$HOME/Library/Application Support/tabletdeck"
 ```
 
@@ -57,7 +58,8 @@ The installer sets the PC up either as the hub, which tablets and your other com
 To switch later, right-click the TabletDeck icon next to the clock and choose **Hub or agent…**. Only one of the two runs at a time.
 
 The rest of this section is about a PC that runs the hub.
-4. Pair the tablet with **Pair a device**, then add your other computers under **Machines** → **Add a machine**. On a Mac, that means the agent; see [Several computers](multiple-machines.md).
+
+Once the hub is running, pair the tablet with **Pair a device**, then add your other computers under **Machines** → **Add a machine**. On a Mac, that means the agent; see [Several computers](multiple-machines.md).
 
 TabletDeck's icon sits in the notification area next to the clock. Click it to open the window, or right-click for the menu: pair a device, start or stop the hub, open its log, quit. Closing the window leaves the icon and the hub running. The hub's settings are in `%APPDATA%\tabletdeck` (`hub.json`), and the log in `%APPDATA%\tabletdeck\hub.log`.
 
@@ -71,7 +73,7 @@ The app needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11 a
 
 ## Windows (an agent)
 
-A Windows PC runs the agent and connects to the hub on your Mac or Linux machine.
+A Windows PC runs the agent and connects to the hub on another computer, without the app. The Windows installer above can do the same as an agent; this zip is for setting it up by hand.
 
 1. Unzip `TabletDeck-<version>-windows-x64.zip` into a folder.
 2. In the hub's admin page, open **Machines** → **Add a machine** and copy the hub address, the code and the fingerprint from the command it shows.
@@ -113,7 +115,7 @@ systemctl --user enable --now tabletdeck-hub
 loginctl enable-linger "$USER"     # keep it running when you're logged out
 ```
 
-The hub keeps its configuration in `~/.config/tabletdeck/hub.json`. The admin page only answers on the machine itself (`http://127.0.0.1:4787/admin/`); on a machine without a screen, reach it with `ssh -L 4787:127.0.0.1:4787 <machine>` and open the same address on your computer. The Dashboard's calendar and music, and mirroring, need a Mac.
+The hub keeps its configuration in `~/.config/tabletdeck/hub.json`. The admin page only answers on the machine itself (`http://127.0.0.1:4787/admin/`); on a machine without a screen, reach it with `ssh -L 4787:127.0.0.1:4787 <machine>` and open the same address on your computer. On Linux, the Dashboard's calendar comes from a Mac agent or from calendar links, and music and mirroring aren't available yet.
 
 **Updating:** replace `~/.local/bin/tabletdeck` and run `systemctl --user restart tabletdeck-agent` (or `tabletdeck-hub`).
 

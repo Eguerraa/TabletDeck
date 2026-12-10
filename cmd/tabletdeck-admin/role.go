@@ -130,6 +130,7 @@ func (u *agentUI) state(role string) agentView {
 func (u *agentUI) run(f func() string) {
 	u.mu.Lock()
 	if u.busy {
+		u.msg = "Wait for the current step to finish, then try again." // #34: say so instead of dropping it
 		u.mu.Unlock()
 		return
 	}
@@ -175,7 +176,9 @@ func (u *agentUI) connect(cmd, name string, allowMirror bool) {
 		if name = strings.TrimSpace(name); name != "" {
 			args = append(args, "--name", name)
 		}
-		stopAgent()
+		// Enroll before touching the running agent: if the code is wrong or the hub can't be
+		// reached, the agent that was working keeps working (#33). Enrolling only writes
+		// agent.json once the hub accepts.
 		if out, err := runCLI(args...); err != nil {
 			out = strings.TrimSpace(logPrefix.ReplaceAllString(out, ""))
 			if out == "" {
@@ -186,6 +189,7 @@ func (u *agentUI) connect(cmd, name string, allowMirror bool) {
 		if err := setAllowMirror(allowMirror); err != "" {
 			return err
 		}
+		stopAgent()
 		_ = os.Remove(filepath.Join(dataDir(), "agent-status.json"))
 		removeHub()
 		saveRole(roleAgent)
@@ -340,7 +344,8 @@ async function refresh() {
     $('sub').textContent = st.connected ? 'It shows up as "' + st.name + '".' : (st.error || (st.running ? 'Connecting to ' + st.hub + '…' : 'Click Restart agent.'));
     if (document.activeElement !== $('mirror2')) $('mirror2').checked = st.allowMirror;
   }
-  $('go').disabled = st.busy;
+  // While a step runs, every action waits for it (#34).
+  for (const el of document.querySelectorAll('button, input[type=checkbox]')) el.disabled = st.busy;
   const m = st.busy ? 'Working…' : st.msg;
   if (view === 'connect') $('msg').textContent = m || '';
   if (view === 'status') $('msg2').textContent = m || '';
@@ -348,7 +353,15 @@ async function refresh() {
 }
 async function choose(r) {
   if (r === 'hub') { await window.tdUseHub(); return; }
-  if (st.enrolled && st.role !== 'agent') { await window.tdUseAgent(); show('status'); return; }
+  if (st.enrolled && st.role !== 'agent') {
+    // An earlier connection is saved on this computer. Say which hub before switching to it (#35).
+    if (confirm('Connect this computer to the hub at ' + (st.hub || 'the saved address') + ' again?\n\nOK: use that hub. Cancel: connect to a different hub.')) {
+      await window.tdUseAgent(); show('status');
+    } else {
+      show('connect');
+    }
+    return;
+  }
   show(st.enrolled ? 'status' : 'connect');
 }
 async function connect() { await window.tdConnect($('cmd').value, $('name').value, $('mirror1').checked); refresh(); }

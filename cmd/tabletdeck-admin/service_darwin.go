@@ -168,7 +168,12 @@ func agentPlist() string {
 
 func agentInstalled() bool {
 	p := plistProgram(agentPlist())
-	return p != "" && p == bundledHub()
+	if p == "" || p != bundledHub() {
+		return false
+	}
+	// Plists written before the agent rotated its own log are rewritten.
+	b, _ := os.ReadFile(agentPlist())
+	return strings.Contains(string(b), "<string>--log</string>")
 }
 
 // installAgentService writes the LaunchAgent that runs the bundled agent at login.
@@ -180,7 +185,11 @@ func installAgentService(hub, plist string) string {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		return "Could not create " + data + ": " + err.Error()
 	}
+	// The agent writes and rotates agent.log itself (--log); launchd's own output file only
+	// catches a crash. KeepAlive restarts it after a failure but not after a clean exit, which
+	// is what the agent does when the hub removed it or it isn't enrolled (#39).
 	log := filepath.Join(data, "agent.log")
+	crash := filepath.Join(data, "agent-crash.log")
 	agent := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -188,14 +197,15 @@ func installAgentService(hub, plist string) string {
   <key>ProgramArguments</key><array>
     <string>%s</string><string>agent</string>
     <string>--data</string><string>%s</string>
+    <string>--log</string><string>%s</string>
   </array>
   <key>WorkingDirectory</key><string>%s</string>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>StandardOutPath</key><string>%s</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict></plist>
-`, agentLabel, xmlEsc(hub), xmlEsc(data), xmlEsc(data), xmlEsc(log), xmlEsc(log))
+`, agentLabel, xmlEsc(hub), xmlEsc(data), xmlEsc(log), xmlEsc(data), xmlEsc(crash), xmlEsc(crash))
 	os.MkdirAll(filepath.Dir(plist), 0o755)
 	if err := os.WriteFile(plist, []byte(agent), 0o644); err != nil {
 		return "Could not write " + plist + ": " + err.Error()
@@ -210,19 +220,37 @@ func startAgent() string {
 		return "Agent mode needs the TabletDeck app from a release"
 	}
 	uid := fmt.Sprint(os.Getuid())
+	job := "gui/" + uid + "/" + agentLabel
 	if !agentInstalled() {
 		if msg := installAgentService(hub, agentPlist()); msg != "" {
 			return msg
 		}
-		launchctl("bootout", "gui/"+uid+"/"+agentLabel)
+		launchctl("bootout", job)
+	}
+	if _, err := launchctl("kickstart", "-k", job); err == nil {
+		return ""
+	}
+	// Not loaded. bootout returns before the job is gone, and bootstrapping too early fails
+	// with error 5 (#38), so wait for it to go, then try a few times.
+	waitUnloaded(job)
+	var out []byte
+	for i := 0; i < 5; i++ {
+		var err error
+		if out, err = launchctl("bootstrap", "gui/"+uid, agentPlist()); err == nil {
+			return ""
+		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	if _, err := launchctl("kickstart", "-k", "gui/"+uid+"/"+agentLabel); err != nil {
-		if out, err := launchctl("bootstrap", "gui/"+uid, agentPlist()); err != nil {
-			return "Could not start the agent: " + string(out)
+	return "Could not start the agent: " + strings.TrimSpace(string(out))
+}
+
+// waitUnloaded waits up to 5 s for launchd to forget a job after bootout.
+func waitUnloaded(job string) {
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if _, err := launchctl("print", job); err != nil {
+			return
 		}
 	}
-	return ""
 }
 
 func stopAgent() { launchctl("bootout", "gui/"+fmt.Sprint(os.Getuid())+"/"+agentLabel) }

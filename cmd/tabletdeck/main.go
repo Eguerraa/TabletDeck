@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -147,6 +148,12 @@ func runAgent(args []string) {
 	fs.Parse(args)
 	logTo(*logFile)
 	if err := agent.RunRemote(signalContext(), *dataDir); err != nil {
+		// Removed by the hub, or not enrolled: restarting won't help, so exit cleanly and let
+		// launchd and Task Scheduler leave it stopped (they restart only after a failure).
+		if errors.Is(err, agent.ErrRevoked) || errors.Is(err, os.ErrNotExist) {
+			log.Print(err)
+			return
+		}
 		log.Fatal(err)
 	}
 }
