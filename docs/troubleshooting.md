@@ -4,7 +4,7 @@
 
 - **Mac app:** `~/Library/Application Support/tabletdeck/hub.log`, or `agent.log` when the Mac is an agent. The menu bar icon's Show Hub Log (or Show Agent Log) opens it.
 - **Windows app:** `%APPDATA%\tabletdeck\hub.log`, or `agent.log` when the PC is an agent. Right-click the tray icon, then Open hub log (or Open agent log).
-- **Windows agent set up with install.ps1:** `%APPDATA%\tabletdeck\agent.log`.
+- **Windows agent set up with install.ps1:** `%APPDATA%\tabletdeck\agent.log` (from this version on; run `install.ps1` again to add it to an existing agent).
 - Started with `scripts/autostart.sh install`: `~/Library/Application Support/tabletdeck/hub.log`. Follow it with `scripts/autostart.sh logs`.
 - Started by hand: the log goes to the terminal.
 
@@ -21,7 +21,7 @@ Most problems below leave a line in the log.
 
 The hub's log repeats `agent "name" reconnected; dropping the old connection`, and the computer flickers between online and offline. Two agents with the same identity are running: each one connecting pushes the other off. This happens when the agent runs twice on one computer (for example one started by hand while the sign-in task also runs, or one left over from `install.ps1` next to the app's), or when `agent.json` was copied to a second computer.
 
-- On Windows, the TabletDeck app stops any other agent before it starts its own. To check by hand, look in Task Manager → Details for more than one `tabletdeck.exe` or `tabletdeck-hub.exe` running `agent`, and end the extra one.
+- On Windows, the TabletDeck app stops any other agent before it starts its own. To check by hand, open Task Manager → Details, right-click a column heading → Select columns → Command line, and look for more than one `tabletdeck.exe` or `tabletdeck-hub.exe` whose command line has `agent`. End the extra one.
 - On a Mac, check Activity Monitor for two `tabletdeck` agent processes.
 - A copied `agent.json`: remove it on the second computer and add that computer to the hub as a new machine.
 

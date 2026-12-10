@@ -13,6 +13,7 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ### Docs
 - Troubleshooting covers Windows (logs, SmartScreen, WebView2, private networks, the tray icon) and a computer that keeps connecting and disconnecting because two agents share one identity. (#88)
 - The roadmap shows the Windows agent, hub and installer as done. (#87)
+- An agent set up with `install.ps1` writes its log to `%APPDATA%\tabletdeck\agent.log`; before, the log went nowhere. Run `install.ps1` again to add it.
 
 ### Hub
 - When an agent reconnects, the old connection closing no longer clears the new one's values or marks it offline, so button states don't flicker and alerts on `online` don't fire. (#22)
