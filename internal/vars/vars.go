@@ -165,20 +165,27 @@ func ValidCondition(c string) bool { return condRe.MatchString(c) }
 
 // Eval evaluates a condition. Unknown variables make it false.
 func (s *Store) Eval(cond string) bool {
+	res, _ := s.EvalKnown(cond)
+	return res
+}
+
+// EvalKnown evaluates a condition and says whether it could: known is false when the variable
+// doesn't exist (yet, or for a moment while an integration restarts) or the condition is
+// malformed. Alerts use it so a missing value doesn't count as "back to normal".
+func (s *Store) EvalKnown(cond string) (res, known bool) {
 	m := condRe.FindStringSubmatch(cond)
 	if m == nil {
-		return false
+		return false, false
 	}
 	neg, name, op, lit := m[1] == "!", m[2], m[3], strings.Trim(m[4], `"'`)
 	v, ok := s.Get(name)
 	if !ok {
-		return false
+		return false, false
 	}
 	if op == "" {
-		return truthy(v) != neg
+		return truthy(v) != neg, true
 	}
-	res := compare(v, op, lit)
-	return res != neg
+	return compare(v, op, lit) != neg, true
 }
 
 func truthy(v any) bool {

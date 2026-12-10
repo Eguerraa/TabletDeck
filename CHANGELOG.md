@@ -11,6 +11,10 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - A computer connecting or disconnecting no longer rebuilds the Deck: a confirm button keeps waiting for its second tap, and app icons don't reload. (#49)
 - A confirm button's "tap again" lasts its full 2.5 s every time. (#50)
 
+### Alerts
+- A value hovering around an alert's limit sends one alert and one "Back to normal", not a "Back to normal" every few seconds while the cooldown holds the next alert back. (#61)
+- A variable that's missing for a moment, for example while an integration restarts after you save its settings, no longer counts as "Back to normal". If it stays missing (the integration was removed, the computer is offline), the alert ends after its delay plus 2 minutes instead of firing forever. (#62)
+
 ### Hub
 - When an agent reconnects, the old connection closing no longer clears the new one's values or marks it offline, so button states don't flicker and alerts on `online` don't fire. (#22)
 - A button press or Dashboard read waiting on an agent that drops fails at once ("that machine went offline") instead of after 30 s. (#23)
