@@ -2,7 +2,7 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
-## Unreleased
+## 2026.12.2
 
 ### Tablet
 - Each computer's name has a small mark for its system (Apple, Windows or Linux) in the top bar, the Screen menu, Monitoring and the admin page's Machines list. The hub remembers each agent's system, so the mark stays while it's offline.
@@ -11,14 +11,16 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ### Windows
 - A Windows app: `TabletDeck-<version>-windows-setup.exe` installs TabletDeck as the hub or as an agent of a hub on another computer; the installer asks which. As the hub, it starts the hub at sign-in and shows the admin page. As an agent, you paste the command from the hub's Add a machine page and the window shows whether it's connected. The tray menu starts and stops it, opens its log, and switches between hub and agent.
-- The Mac app can be an agent too: it asks on first launch, and Hub or Agent… in the menu bar icon switches later.
-- The Mac download is a disk image (`TabletDeck-<version>-macos.dmg`) instead of a zip: open it and drag TabletDeck onto the Applications shortcut. It has a short read-me with the steps to open an unsigned app.
-- The app icon no longer has a white square behind its rounded corners, on Windows and on the Mac.
 - Buttons work on Windows: opening apps (by their Start menu name, with their icons), files and links, hotkeys (`cmd` becomes Ctrl), text snippets, media keys, volume and microphone, screen off, lock, screenshots, window layouts and opening an app on a chosen screen.
 - Dashboard music on Windows, from Windows' media controls: Spotify, browser tabs, Media Player and most music apps, with cover art, controls and the system volume. A new helper, `tabletdeck-system.exe`, does this part.
 - Monitoring shows top processes and the battery for Windows PCs.
 - With the hub on Windows or Linux, the Dashboard calendar comes from a Mac agent; choose which under General → Dashboard calendar from. The admin page says "This PC" instead of "This Mac" on a Windows hub.
 - `tabletdeck hub` and `tabletdeck agent` take `--log FILE`, for runs without a terminal.
+
+### macOS
+- The Mac app can be an agent too: it asks on first launch, and Hub or Agent… in the menu bar icon switches later.
+- The Mac download is a disk image (`TabletDeck-<version>-macos.dmg`) instead of a zip: open it and drag TabletDeck onto the Applications shortcut. It has a short read-me with the steps to open an unsigned app.
+- The app icon no longer has a white square behind its rounded corners, on Windows and on the Mac.
 
 ## 2026.12.1
 
