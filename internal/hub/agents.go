@@ -107,6 +107,7 @@ func (h *Hub) handleAgent(w http.ResponseWriter, r *http.Request) {
 				h.mu.Lock()
 				m.Info.OS = hello.OS
 				h.mu.Unlock()
+				h.Store.SetAgentOS(rec.ID, hello.OS)
 				h.broadcastMachines()
 			}
 		case protocol.TypeStats:

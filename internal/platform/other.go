@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !windows
 
 package platform
 
@@ -9,8 +9,8 @@ import (
 	"tabletdeck/internal/protocol"
 )
 
-// generic is used on Windows and Linux until their own implementations land
-// (milestones 2 and 5). Stats work everywhere through gopsutil; actions don't yet.
+// generic is used on Linux until its own implementation lands
+// (milestone 5). Stats work through gopsutil; actions don't yet.
 type generic struct{}
 
 func New() Platform { return generic{} }

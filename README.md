@@ -29,17 +29,20 @@ Everything runs on your own network. No account, no cloud service and nothing to
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Hub | yes | builds, not tested | builds, not tested |
+| Hub | yes | yes, with an installer and tray icon (new, experimental) | yes, no desktop app |
+| Desktop app as hub or agent (choose in the app or installer) | yes | yes | no |
 | Agent: stats | yes | yes | yes |
-| Agent: actions (apps, hotkeys, windows) | yes | not yet | not yet |
-| Dashboard calendar and music | yes (macOS 14+) | no | no |
+| Agent: actions (apps, hotkeys, windows) | yes | yes | not yet |
+| Dashboard music | yes (macOS 14+) | yes (Spotify, browsers and other players in Windows' media controls) | not yet |
+| Dashboard calendar | yes (macOS 14+) | from a Mac agent, or calendar links | from a Mac agent, or calendar links |
+| Dashboard unread counts | yes | no | no |
 | Mirroring and external screen | yes (macOS 14+) | yes (whole screen) | no |
 
 The tablet side is a web page, so any tablet or phone with a current browser works. It was built on an Android tablet in landscape.
 
 ## Quick start (macOS)
 
-**Download:** get `TabletDeck-<version>-macos.zip` from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases), drag TabletDeck into Applications and open it. The builds aren't signed with an Apple certificate, so macOS asks you to allow it once; [docs/install.md](docs/install.md) shows how, and covers the Windows and Linux downloads too.
+**Download:** get `TabletDeck-<version>-macos.dmg` from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases), open it, drag TabletDeck onto Applications and open it from there. The builds aren't signed with an Apple certificate, so macOS asks you to allow it once; [docs/install.md](docs/install.md) shows how, and covers the Windows and Linux downloads too.
 
 **Or build it yourself:** you need [Go](https://go.dev/dl/) and the Xcode command line tools (`xcode-select --install`).
 

@@ -58,8 +58,8 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  tabletdeck hub   [--config hub.json] [--data DIR]
-  tabletdeck agent [--data DIR]
+  tabletdeck hub   [--config hub.json] [--data DIR] [--log FILE]
+  tabletdeck agent [--data DIR] [--log FILE]
   tabletdeck agent enroll --hub HOST:PORT --code CODE --fingerprint sha256:... [--name NAME] [--data DIR]
   tabletdeck pair  [--config hub.json]
   tabletdeck version`)
@@ -73,6 +73,23 @@ func defaultDataDir() string {
 	return ".tabletdeck"
 }
 
+// logTo sends the log to a file, for runs with no terminal (the Windows sign-in task). The file
+// starts over once it passes 10 MB.
+func logTo(path string) {
+	if path == "" {
+		return
+	}
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 10<<20 {
+		_ = os.Rename(path, path+".old")
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		log.Fatalf("log file: %v", err)
+	}
+	log.SetOutput(f)
+}
+
 func signalContext() context.Context {
 	ctx, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	return ctx
@@ -82,7 +99,9 @@ func runHub(args []string) {
 	fs := flag.NewFlagSet("hub", flag.ExitOnError)
 	cfgPath := fs.String("config", "hub.json", "hub config file")
 	dataDir := fs.String("data", defaultDataDir(), "folder for state, certificate and icon cache")
+	logFile := fs.String("log", "", "write the log to this file instead of the terminal")
 	fs.Parse(args)
+	logTo(*logFile)
 
 	cfg, err := config.WatchHub(*cfgPath, func(err error) { log.Print(err) })
 	if err != nil {
@@ -124,7 +143,9 @@ func runHub(args []string) {
 func runAgent(args []string) {
 	fs := flag.NewFlagSet("agent", flag.ExitOnError)
 	dataDir := fs.String("data", defaultDataDir(), "agent data folder (agent.json)")
+	logFile := fs.String("log", "", "write the log to this file instead of the terminal")
 	fs.Parse(args)
+	logTo(*logFile)
 	if err := agent.RunRemote(signalContext(), *dataDir); err != nil {
 		log.Fatal(err)
 	}

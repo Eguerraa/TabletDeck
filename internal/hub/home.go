@@ -31,9 +31,98 @@ type homeState struct {
 	macAt   time.Time
 	loading bool
 	links   map[string]string
-	artURL  string
-	artData string
-	lookups map[string]lookup // Music covers found on iTunes Search, by artist and title
+	arts    map[string]artEntry  // covers fetched from the music services, by URL
+	lookups map[string]lookup    // Music covers found on iTunes Search, by artist and title
+	now     map[string]*nowEntry // each machine's last "now playing" answer, by machine id
+}
+
+type artEntry struct {
+	data string
+	at   time.Time
+}
+
+// nowEntry is a machine's last answer to nowPlaying. The Dashboard asks the machine it shows
+// every few seconds; while it does, the hub also reads the other machines in the background,
+// so switching machines can show their music at once.
+type nowEntry struct {
+	res      json.RawMessage
+	err      error
+	at       time.Time
+	fetching bool
+}
+
+const nowCacheFor = time.Minute // a cached answer older than this isn't shown
+
+// nowPlaying reads what a machine is playing and remembers the answer. With quick, a cached
+// answer is returned instead when there is one.
+func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.RawMessage, error) {
+	hs := &h.home
+	if quick {
+		hs.mu.Lock()
+		e := hs.now[machine]
+		if e != nil && e.res != nil && time.Since(e.at) < nowCacheFor {
+			res := e.res
+			hs.mu.Unlock()
+			return res, nil
+		}
+		hs.mu.Unlock()
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	res, err := h.Call(cctx, machine, protocol.MethodNowPlaying, struct{}{})
+	hs.mu.Lock()
+	if hs.now == nil {
+		hs.now = map[string]*nowEntry{}
+	}
+	e := hs.now[machine]
+	if e == nil {
+		e = &nowEntry{}
+		hs.now[machine] = e
+	}
+	e.res, e.err, e.at = res, err, time.Now()
+	hs.mu.Unlock()
+	return res, err
+}
+
+// prefetchOthers refreshes the other online machines' answers in the background, at most
+// every five seconds each. It runs only while a Dashboard is asking, so it costs nothing otherwise.
+func (h *Hub) prefetchOthers(shown string) {
+	hs := &h.home
+	for _, m := range h.Machines() {
+		if m.ID == shown || !m.Online {
+			continue
+		}
+		hs.mu.Lock()
+		if hs.now == nil {
+			hs.now = map[string]*nowEntry{}
+		}
+		e := hs.now[m.ID]
+		if e == nil {
+			e = &nowEntry{}
+			hs.now[m.ID] = e
+		}
+		if e.fetching || time.Since(e.at) < 5*time.Second {
+			hs.mu.Unlock()
+			continue
+		}
+		e.fetching = true
+		hs.mu.Unlock()
+		go func(id string, e *nowEntry) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			res, err := h.Call(ctx, id, protocol.MethodNowPlaying, struct{}{})
+			hs.mu.Lock()
+			e.res, e.err, e.at, e.fetching = res, err, time.Now(), false
+			hs.mu.Unlock()
+			if err == nil {
+				// Fetch the cover too, so it's ready when the tablet switches to this machine.
+				var np protocol.NowPlaying
+				if json.Unmarshal(res, &np) == nil && np.Art != "" && !strings.HasPrefix(np.Art, "data:") {
+					h.coverArt(ctx, np.Art)
+				}
+			}
+		}(m.ID, e)
+	}
 }
 
 type lookup struct {
@@ -48,6 +137,23 @@ func unsupported(err error) bool {
 	return err != nil && (errors.Is(err, platform.ErrUnsupported) || strings.Contains(err.Error(), platform.ErrUnsupported.Error()))
 }
 
+// calendarMachine picks the machine that reads the Calendar app for the Dashboard: the one
+// set in the config, else the hub's own machine when it's a Mac, else the first Mac agent online.
+func (h *Hub) calendarMachine() string {
+	if ref := h.Cfg.Get().CalendarMachine; ref != "" {
+		return h.resolveMachine(ref)
+	}
+	if h.Local.Hello().OS == "darwin" {
+		return LocalID
+	}
+	for _, m := range h.Machines() {
+		if m.Online && m.OS == "darwin" {
+			return m.ID
+		}
+	}
+	return LocalID
+}
+
 // macCalendar returns the cached Calendar app events and starts a refresh when they're
 // older than a minute.
 func (h *Hub) macCalendar() ([]protocol.CalEvent, string) {
@@ -57,7 +163,9 @@ func (h *Hub) macCalendar() ([]protocol.CalEvent, string) {
 	if !hs.loading && time.Since(hs.macAt) > time.Minute {
 		hs.loading = true
 		go func() {
-			res, err := h.Call(context.Background(), LocalID, protocol.MethodCalendar, protocol.CalendarParams{Days: homeDays})
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			res, err := h.Call(ctx, h.calendarMachine(), protocol.MethodCalendar, protocol.CalendarParams{Days: homeDays})
 			var evs []protocol.CalEvent
 			if err == nil {
 				err = json.Unmarshal(res, &evs)
@@ -118,10 +226,9 @@ func (h *Hub) coverArt(ctx context.Context, raw string) string {
 		return ""
 	}
 	h.home.mu.Lock()
-	if h.home.artURL == raw {
-		d := h.home.artData
+	if a, ok := h.home.arts[raw]; ok {
 		h.home.mu.Unlock()
-		return d
+		return a.data
 	}
 	h.home.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -142,12 +249,24 @@ func (h *Hub) coverArt(ctx context.Context, raw string) string {
 	}
 	d := "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(b)
 	h.home.mu.Lock()
-	h.home.artURL, h.home.artData = raw, d
+	if h.home.arts == nil {
+		h.home.arts = map[string]artEntry{}
+	}
+	if len(h.home.arts) >= 16 { // a few machines' covers; drop the oldest
+		oldest := ""
+		for k, a := range h.home.arts {
+			if oldest == "" || a.at.Before(h.home.arts[oldest].at) {
+				oldest = k
+			}
+		}
+		delete(h.home.arts, oldest)
+	}
+	h.home.arts[raw] = artEntry{data: d, at: time.Now()}
 	h.home.mu.Unlock()
 	return d
 }
 
-func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []string) protocol.Home {
+func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []string, quick bool) protocol.Home {
 	now := time.Now()
 	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	to := from.AddDate(0, 0, homeDays)
@@ -172,9 +291,8 @@ func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []str
 	h.home.mu.Unlock()
 
 	out := protocol.Home{Events: evs, Problems: problems, Weather: h.Integrations.Weather()}
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	res, err := h.Call(cctx, machine, protocol.MethodNowPlaying, struct{}{})
+	res, err := h.nowPlaying(ctx, machine, quick)
+	h.prefetchOthers(machine)
 	switch {
 	case err == nil:
 		var np protocol.NowPlaying

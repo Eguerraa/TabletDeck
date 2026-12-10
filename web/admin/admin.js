@@ -141,7 +141,16 @@
   let pageIdx = 0, selId = null, gtab = 'tap';
   const page = () => cfg.pages[pageIdx];
   const findBtn = id => page()?.buttons.find(b => b.id === id);
-  const machineName = ref => !ref || ref === 'local' ? 'This Mac' : ref;
+  // A small mark for the system a computer runs, next to its name.
+  const OS_ICON = {
+    darwin: '<path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.8-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.8zM14.1 5.8c.6-.8 1.1-1.8 1-2.8-.9 0-2 .6-2.6 1.4-.6.7-1.1 1.7-1 2.7 1 .1 2-.5 2.6-1.3z"/>',
+    windows: '<path d="M3 5.6 10.4 4.6v7.1H3zM11.4 4.4 21 3v8.7h-9.6zM3 12.7h7.4v7.1L3 18.8zM11.4 12.7H21V21l-9.6-1.4z"/>',
+    linux: '<path d="M12 2.5c-2.2 0-3.6 1.8-3.6 4.3 0 1.4-.4 2.3-1.3 3.6-1.2 1.7-2.4 3.9-2.4 6 0 .9.3 1.6.8 2.1-.5.4-1.5.8-1.5 1.6 0 .9 1.4 1 3 1.4 1.1.3 1.8.9 2.6.9.8 0 1.2-.5 2.4-.5s1.6.5 2.4.5c.8 0 1.5-.6 2.6-.9 1.6-.4 3-.5 3-1.4 0-.8-1-1.2-1.5-1.6.5-.5.8-1.2.8-2.1 0-2.1-1.2-4.3-2.4-6-.9-1.3-1.3-2.2-1.3-3.6 0-2.5-1.4-4.3-3.6-4.3z"/><ellipse cx="12" cy="15" rx="3.1" ry="4.3" fill="var(--bg, #000)" opacity=".55"/><circle cx="10.6" cy="6.6" r=".9" fill="var(--bg, #000)"/><circle cx="13.4" cy="6.6" r=".9" fill="var(--bg, #000)"/>',
+  };
+  const osIcon = os => OS_ICON[os] ? `<svg class="os" viewBox="0 0 24 24" fill="currentColor" aria-label="${({ darwin: 'macOS', windows: 'Windows', linux: 'Linux' })[os]}" role="img">${OS_ICON[os]}</svg>` : '';
+  // The hub's own machine, named after its system: "This Mac", "This PC" or "This computer".
+  const hereName = () => ({ darwin: 'Mac', windows: 'PC' })[machines.find(m => m.local)?.os] || 'computer';
+  const machineName = ref => !ref || ref === 'local' ? 'This ' + hereName() : ref;
   const btnMachine = b => b.machine || page().machine || 'local';
   const iconURL = (m, app) => `/admin/api/appicon?machine=${encodeURIComponent(m)}&app=${encodeURIComponent(app)}`;
   const isLive = b => /\{[\w.-]+\}/.test(b.label || '') || (b.states || []).length > 0 || !!b.toggle;
@@ -157,7 +166,7 @@
   function machineOptions(selected, withDefault, defaultLabel = 'Same as page') {
     const opts = [];
     if (withDefault) opts.push(['', defaultLabel]);
-    opts.push(['local', 'This Mac']);
+    opts.push(['local', 'This ' + hereName()]);
     for (const m of machines) if (!m.local) opts.push([m.name, m.name + (m.online ? '' : ' (offline)')]);
     return opts.map(([v, l]) => `<option value="${esc(v)}"${v === (selected ?? '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
   }
@@ -297,7 +306,7 @@
   function actionEditor(path, a, m) {
     a ||= {};
     const sec = cfg.localAgent || {};
-    const offNote = (on, what) => m === 'local' && !on ? `<p class="note">${what} are off on this Mac. Turn them on in Security.</p>` : '';
+    const offNote = (on, what) => m === 'local' && !on ? `<p class="note">${what} are off on this ${hereName()}. Turn them on in Security.</p>` : '';
     const P = k => `data-path="${path}.${k}"`;
     let f = '';
     switch (a.type) {
@@ -363,7 +372,7 @@
         f = `<label>Do <select ${P('name')}>${['restart', 'start', 'stop'].map(v => `<option${v === a.name ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
           <label>Container <input ${P('container')} list="docker-list" value="${esc(a.container)}" placeholder="${names[0] || 'container name'}" spellcheck="false"></label>
           <datalist id="docker-list">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-          ${m === 'local' && !sec.allowDocker ? '<p class="note">Docker buttons are off on this Mac. Turn them on in Security.</p>' : ''}
+          ${m === 'local' && !sec.allowDocker ? `<p class="note">Docker buttons are off on this ${hereName()}. Turn them on in Security.</p>` : ''}
           ${!names.length ? '<p class="help">No running Docker found on that machine right now.</p>' : ''}`;
         break;
       }
@@ -877,7 +886,14 @@
     $('#p-saver').value = cfg.panel.screensaver || 'clock';
     $('#p-idle').value = Math.round((cfg.panel.idleSec || 300) / 60);
     $('#g-autopages').checked = !!cfg.autoPages;
+    renderCalendarFrom();
   }
+  function renderCalendarFrom() {
+    const opts = [['', 'Automatic (this Mac, or the first Mac connected)']];
+    for (const m of machines) if (m.os === 'darwin' || m.name === cfg.calendarMachine) opts.push([m.local ? 'local' : m.name, m.local ? 'This Mac' : m.name + (m.online ? '' : ' (offline)')]);
+    $('#g-calendar').innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}"${v === (cfg.calendarMachine || '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  }
+  $('#g-calendar').addEventListener('change', e => { if (e.target.value) cfg.calendarMachine = e.target.value; else delete cfg.calendarMachine; changed(); });
   $('#p-saver').addEventListener('change', e => { if (e.target.value === 'clock') delete cfg.panel.screensaver; else cfg.panel.screensaver = e.target.value; changed(); });
   $('#p-idle').addEventListener('input', e => { const m = Number(e.target.value); if (m > 0 && m !== 5) cfg.panel.idleSec = m * 60; else delete cfg.panel.idleSec; changed(); });
   $('#g-autopages').addEventListener('change', e => { if (e.target.checked) cfg.autoPages = true; else delete cfg.autoPages; changed(); });
@@ -907,12 +923,13 @@
     deviceCount = devices.length;
 
     const agents = s.agents || [];
-    $('#agents').innerHTML = `<tr><td>${esc(s.local)} <span class="muted">(this Mac)</span></td><td class="status-on">online</td><td>–</td><td></td></tr>` +
-      agents.map(a => `<tr><td>${esc(a.name)}</td>
+    $('#agents').innerHTML = `<tr><td>${osIcon(s.localOS)}${esc(s.local)} <span class="muted">(this ${hereName()})</span></td><td class="status-on">online</td><td>–</td><td></td></tr>` +
+      agents.map(a => `<tr><td>${osIcon(a.os)}${esc(a.name)}</td>
         <td class="${a.online ? 'status-on' : 'status-off'}">${a.online ? 'online' : 'offline'}</td><td>${when(a.created)}</td>
         <td><button class="danger" data-agent="${esc(a.id)}">Remove</button></td></tr>`).join('');
 
     try { machines = await api('GET', 'machines'); } catch {}
+    if (cfg && document.activeElement !== $('#g-calendar')) renderCalendarFrom();
   }
 
   let countdownTimer;

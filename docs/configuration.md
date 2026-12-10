@@ -39,6 +39,7 @@ Secrets are never stored in `hub.json`. They go in `secrets.json` in the data fo
 | `alerts` | object | none | Alert rules and where they are sent. See [alerts](#alerts). |
 | `panel` | object | see [panel](#panel) | Screensaver for wall-mounted tablets. |
 | `autoPages` | boolean | `false` | Switch the tablet to the page whose `apps` list contains the app in front on that page's machine. |
+| `calendarMachine` | string | `""` | The machine (`"local"` or an agent's name) whose Calendar app feeds the Dashboard. Empty means the hub's own machine when it's a Mac, else the first Mac agent online. |
 | `layouts` | array | none | Saved window layouts. See [layouts](#layouts). |
 
 ### localAgent

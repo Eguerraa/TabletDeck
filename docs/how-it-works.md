@@ -24,7 +24,7 @@ The hub's own machine does not need a separate agent process. The hub creates an
 
 A second binary, `tabletdeck-admin` (`cmd/tabletdeck-admin`), is the desktop admin app. It needs cgo, so it is built separately. It shows the hub's admin page in a native webview and finds the hub through `hub-info.json` in the data folder.
 
-On macOS two Swift helpers sit next to the binary: `tabletdeck-mirror` (screen capture and encoding for mirroring) and `tabletdeck-calendar` (reads the Calendar app through EventKit). Their sources are in `helpers/`.
+On macOS two Swift helpers sit next to the binary: `tabletdeck-mirror` (screen capture and encoding for mirroring) and `tabletdeck-calendar` (reads the Calendar app through EventKit). Their sources are in `helpers/`. On Windows, `tabletdeck-system.exe` (C++, `helpers/system-windows`) plays the same part for what Go can't reach without WinRT or COM: what's playing and the play controls (Windows' media sessions), the volume and microphone (Core Audio), and app icons (the shell). The agent runs it once per request and reads one line of JSON. Apps, keys, windows and displays are plain Win32 calls from Go.
 
 ```
    Tablet browser (surface)
@@ -214,7 +214,7 @@ The tablet asks for Dashboard data with a `home` request for the selected machin
 
 The hub builds the reply like this:
 
-1. **Calendar.** It takes events from the ICS calendar integrations and from the Calendar app on the hub's own machine. The Calendar app is read through the `calendar` method on the local agent, which runs the `tabletdeck-calendar` helper. That read runs in the background (the first one may wait on a macOS permission prompt) and is refreshed when the cached copy is older than a minute. If it fails, the last good events stay and the error is listed under `problems`.
+1. **Calendar.** It takes events from the ICS calendar integrations and from the Calendar app on a Mac: the hub's own machine when it's a Mac, else the first Mac agent online, or the machine set in `calendarMachine`. The Calendar app is read through the `calendar` method on that machine's agent, which runs the `tabletdeck-calendar` helper. That read runs in the background (the first one may wait on a macOS permission prompt) and is refreshed when the cached copy is older than a minute. If it fails, the last good events stay and the error is listed under `problems`.
 2. **Merge.** Events are limited to today and tomorrow, sorted by start time, and de-duplicated on lower-case title plus start time. When a meeting appears twice, the copy with a meeting link wins.
 3. **Meeting links.** The hub keeps each event's link in memory and sends only `hasLink: true`. A `homeJoin` with the event id makes the hub look up the link and send an `open_url` action to the selected machine.
 4. **Weather.** Taken from the weather integration, if one is configured.

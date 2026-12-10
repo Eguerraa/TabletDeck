@@ -27,10 +27,10 @@ $agentJson = Join-Path $data 'agent.json'
 # 1. Copy the programs (stopping a running agent first, so its files aren't locked).
 Write-Host "Installing into $InstallDir"
 if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $task }
-Get-Process tabletdeck, tabletdeck-mirror -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process tabletdeck, tabletdeck-mirror, tabletdeck-system -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
-foreach ($f in 'tabletdeck.exe', 'tabletdeck-mirror.exe', 'uninstall.ps1') {
+foreach ($f in 'tabletdeck.exe', 'tabletdeck-mirror.exe', 'tabletdeck-system.exe', 'uninstall.ps1') {
   $src = Join-Path $here $f
   if (Test-Path $src) { Copy-Item $src $InstallDir -Force }
 }

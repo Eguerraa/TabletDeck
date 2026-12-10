@@ -161,6 +161,7 @@ type WeatherHour struct {
 type HomeRequest struct {
 	HaveArt   string   `json:"haveArt,omitempty"`
 	HaveIcons []string `json:"haveIcons,omitempty"` // apps whose icon the tablet already has
+	Quick     bool     `json:"quick,omitempty"`     // answer from the hub's last reading of that machine, if it has one (switching machines)
 }
 
 // HomeOpen opens one of the apps listed in Home.Unread.

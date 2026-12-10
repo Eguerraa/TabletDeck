@@ -499,3 +499,7 @@ body:has(main.home-only) .bar { border-bottom-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* the system a computer runs, next to its name */
+svg.os { width: 14px; height: 14px; flex: none; opacity: .8; margin-right: -2px; }
+.mon-head svg.os { width: 17px; height: 17px; margin-right: 0; }

@@ -56,10 +56,10 @@ if [ "$RELEASE" = 1 ]; then
   universal tabletdeck-calendar build_calendar
 fi
 
-# Icon: render the SVG once at 1024 px, then scale into an .iconset.
-# Quick Look does the SVG rendering; where it can't (some build machines), the app has no icon.
-qlmanage -t -s 1024 -o "$TMP" "$DIR/web/surface/icon.svg" >/dev/null 2>&1 || true
-SRC="$TMP/icon.svg.png"
+# Icon: packaging/icon-1024.png (web/surface/icon.svg rendered with transparent corners by
+# rsvg-convert -w 1024 -h 1024), scaled into an .iconset. Re-render it when the SVG changes.
+# Quick Look can't be used for this: it draws the SVG on a white page.
+SRC="$DIR/packaging/icon-1024.png"
 if [ -f "$SRC" ]; then
   ICONSET="$TMP/TabletDeck.iconset"; mkdir -p "$ICONSET"
   for s in 16 32 128 256 512; do

@@ -237,7 +237,7 @@ func (h *Hub) surfaceRequest(ctx context.Context, s *surface, req protocol.Envel
 	case protocol.TypeHome:
 		var p protocol.HomeRequest
 		_ = json.Unmarshal(req.Data, &p)
-		res, err = json.Marshal(h.Home(ctx, h.resolveMachine(req.Machine), p.HaveArt, p.HaveIcons))
+		res, err = json.Marshal(h.Home(ctx, h.resolveMachine(req.Machine), p.HaveArt, p.HaveIcons, p.Quick))
 	case protocol.TypeHomeMedia:
 		var p protocol.MediaParams
 		if err = json.Unmarshal(req.Data, &p); err == nil {

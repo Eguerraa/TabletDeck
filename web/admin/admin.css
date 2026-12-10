@@ -175,3 +175,6 @@ code { font-size: 12px; word-break: break-all; }
 .badge.ok, .int-card .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .badge.bad, .int-card .badge.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
 .badge.warn, .int-card .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+
+/* the system a computer runs, next to its name */
+svg.os { width: 14px; height: 14px; vertical-align: -2px; margin-right: 7px; opacity: .75; }

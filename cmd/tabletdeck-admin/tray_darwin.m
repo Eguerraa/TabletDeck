@@ -6,11 +6,12 @@
 
 extern void goTrayAction(int tag);
 
-enum { TagStatus = 0, TagOpen = 1, TagPair = 2, TagStart = 3, TagStop = 4, TagLog = 5, TagQuit = 9 };
+enum { TagStatus = 0, TagOpen = 1, TagPair = 2, TagStart = 3, TagStop = 4, TagLog = 5, TagRole = 6, TagQuit = 9 };
 
 static NSWindow *tdWindow;
 static NSStatusItem *tdItem;
-static NSMenuItem *tdStatusLine, *tdStart, *tdStop;
+static NSMenuItem *tdStatusLine, *tdStart, *tdStop, *tdPair, *tdLog;
+static int tdAgent; // 1 when this Mac is an agent of another hub
 
 @interface TDTarget : NSObject
 - (void)act:(NSMenuItem *)sender;
@@ -97,12 +98,13 @@ void tdSetup(void *win, int background) {
 	tdStatusLine.enabled = NO;
 	[m addItem:[NSMenuItem separatorItem]];
 	addItem(m, @"Open TabletDeck", TagOpen, @"");
-	addItem(m, @"Pair a Device…", TagPair, @"");
+	tdPair = addItem(m, @"Pair a Device…", TagPair, @"");
 	[m addItem:[NSMenuItem separatorItem]];
 	tdStart = addItem(m, @"Start Hub", TagStart, @"");
 	tdStop = addItem(m, @"Stop Hub", TagStop, @"");
-	addItem(m, @"Show Hub Log", TagLog, @"");
+	tdLog = addItem(m, @"Show Hub Log", TagLog, @"");
 	[m addItem:[NSMenuItem separatorItem]];
+	addItem(m, @"Hub or Agent…", TagRole, @"");
 	addItem(m, @"Quit TabletDeck", TagQuit, @"");
 	tdItem.menu = m;
 
@@ -116,7 +118,11 @@ void tdSetStatus(const char *text, int running) {
 	NSString *s = [NSString stringWithUTF8String:text];
 	dispatch_async(dispatch_get_main_queue(), ^{
 		tdStatusLine.title = s;
-		tdStart.title = running ? @"Restart Hub" : @"Start Hub";
+		NSString *what = tdAgent ? @"Agent" : @"Hub";
+		tdStart.title = [NSString stringWithFormat:running ? @"Restart %@" : @"Start %@", what];
+		tdStop.title = [NSString stringWithFormat:@"Stop %@", what];
+		tdLog.title = [NSString stringWithFormat:@"Show %@ Log", what];
+		tdPair.hidden = tdAgent ? YES : NO;
 		tdStop.enabled = running ? YES : NO;
 		NSString *sym = running ? @"rectangle.grid.2x2" : @"rectangle.grid.2x2.fill";
 		NSImage *img = [NSImage imageWithSystemSymbolName:sym accessibilityDescription:@"TabletDeck"];
@@ -124,4 +130,9 @@ void tdSetStatus(const char *text, int running) {
 		tdItem.button.image = img;
 		tdItem.button.appearsDisabled = running ? NO : YES;
 	});
+}
+
+// tdSetRole switches the menu between the hub's items and the agent's.
+void tdSetRole(int agent) {
+	dispatch_async(dispatch_get_main_queue(), ^{ tdAgent = agent; tdPair.hidden = agent ? YES : NO; });
 }

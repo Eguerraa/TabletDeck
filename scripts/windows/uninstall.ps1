@@ -15,7 +15,7 @@ if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
   Stop-ScheduledTask -TaskName $task
   Unregister-ScheduledTask -TaskName $task -Confirm:$false
 }
-Get-Process tabletdeck, tabletdeck-mirror -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process tabletdeck, tabletdeck-mirror, tabletdeck-system -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 try {
   Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Remove-NetFirewallRule -DisplayName 'TabletDeck agent' -ErrorAction SilentlyContinue"
