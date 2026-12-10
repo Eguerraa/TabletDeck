@@ -10,6 +10,7 @@
 
   let token = store.get('td-token');
   let config = null, machines = [], stats = {}, displays = [];
+  const fronts = {}; // the app in front on each machine, kept while its stats are dropped
   let page = Number(store.get('td-page') || 0);
   let selected = store.get('td-machine') || 'local';
   let target = store.get('td-target') || '';
@@ -102,7 +103,9 @@
   // After Wi-Fi sleep the socket often still says open but is dead; the hub sends stats every
   // 2 s, so more than 5 s of silence on wake means it's gone (#46).
   const wakeUp = () => {
-    if (!document.hidden && (!ws || ws.readyState > 1 || retryTimer || Date.now() - lastMsg > 5000)) reconnectNow();
+    if (document.hidden) return;
+    const silent = ws?.readyState === 1 && Date.now() - lastMsg > 5000; // open but dead; a socket still opening is left alone
+    if (!ws || ws.readyState > 1 || retryTimer || silent) reconnectNow();
   };
   document.addEventListener('visibilitychange', wakeUp);
   window.addEventListener('online', wakeUp);
@@ -145,7 +148,10 @@
         renderMachines(); markOffline(); renderDash(); loadDisplays();
         break;
       case 'stats': {
-        const prevFront = stats[m.machine]?.front;
+        // The app in front is remembered apart from the stats, which are dropped while a machine
+        // is offline: its first stats after reconnecting aren't an app change.
+        const prevFront = fronts[m.machine];
+        fronts[m.machine] = m.data.front;
         stats[m.machine] = m.data;
         if (m.machine === selected || $('#main').classList.contains('dash-only')) renderDash();
         if (m.data.front && m.data.front !== prevFront) autoPage(m.machine, m.data.front);
@@ -308,7 +314,16 @@
   function markOffline() {
     document.querySelectorAll('#grid .btn').forEach(el => {
       const b = config?.pages[page]?.buttons.find(x => x.id === el.dataset.id);
-      if (b) el.classList.toggle('offline', !online(b.machine));
+      if (!b) return;
+      const off = !online(b.machine);
+      // An app icon that failed to load while its machine was away is fetched again when it's back.
+      if (!off && el.classList.contains('offline') && b.appIcon && !el.querySelector('.ic img')) {
+        const ic = el.querySelector('.ic'); ic.classList.add('img'); ic.innerHTML = '';
+        const img = new Image(); img.alt = ''; img.src = `/api/icon/${encodeURIComponent(b.id)}?r=${Date.now()}`;
+        img.onerror = () => { ic.classList.remove('img'); ic.innerHTML = svg('bolt'); };
+        ic.append(img);
+      }
+      el.classList.toggle('offline', off);
     });
   }
 
