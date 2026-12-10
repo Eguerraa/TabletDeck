@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,51 +125,80 @@ func TestNowEntryKeepsLastGoodAnswer(t *testing.T) {
 	}
 }
 
-// A failed read, or a player that briefly reports no track (an AutoMix or crossfade between
-// songs), keeps the last track on the Dashboard instead of emptying the music card.
+// A slow read, or a player that briefly reports no track (an AutoMix or crossfade between
+// songs), keeps the last track on the Dashboard instead of emptying the music card. A machine
+// that went offline shows that at once.
 func TestNowPlayingHoldsTheLastTrack(t *testing.T) {
 	t0 := time.Now()
-	song := json.RawMessage(`{"player":"Music","state":"playing","title":"Song"}`)
-	empty := json.RawMessage(`{}`)
-	stopped := json.RawMessage(`{"player":"Music","state":"stopped"}`)
+	song := json.RawMessage(`{"player":"Music","state":"playing","title":"Song","live":true,"volume":{"output":40}}`)
 	e := &nowEntry{}
-	got := func(res json.RawMessage, err error, at time.Duration) string {
-		r, gotErr := e.steady(res, err, t0.Add(at))
+	read := func(res json.RawMessage, err error, slow bool, at time.Duration) (map[string]any, error) {
+		r, gotErr := e.steady(res, err, peekTrack(res, err), slow, t0.Add(at))
 		if gotErr != nil {
-			return "error"
+			return nil, gotErr
 		}
-		return string(r)
+		var m map[string]any
+		_ = json.Unmarshal(r, &m)
+		return m, nil
 	}
-	if g := got(song, nil, 0); g != string(song) {
-		t.Fatalf("a playing track: %s", g)
+	title := func(m map[string]any) any { return m["title"] }
+
+	read(song, nil, false, 0)
+	// Between songs: the track stays, with this reading's volume, and its frame isn't live.
+	m, _ := read(json.RawMessage(`{"volume":{"output":70}}`), nil, false, 3*time.Second)
+	if title(m) != "Song" || m["live"] != nil || m["volume"].(map[string]any)["output"] != 70.0 {
+		t.Errorf("an empty read 3 s later: %v", m)
 	}
-	if g := got(empty, nil, 3*time.Second); g != string(song) {
-		t.Errorf("an empty read 3 s later (a transition): %s, want the last track", g)
+	if m, _ := read(json.RawMessage(`{"player":"Music","state":"stopped"}`), nil, false, 6*time.Second); title(m) != "Song" {
+		t.Errorf("a stopped read without a title 6 s later: %v", m)
 	}
-	if g := got(stopped, nil, 5*time.Second); g != string(song) {
-		t.Errorf("a stopped read 5 s later: %s, want the last track", g)
-	}
-	if g := got(nil, context.DeadlineExceeded, 20*time.Second); g != string(song) {
-		t.Errorf("a failed read 20 s later: %s, want the last track", g)
-	}
-	if g := got(empty, nil, 15*time.Second); g != string(empty) {
-		t.Errorf("an empty read 15 s later: %s, want nothing playing", g)
-	}
-	if g := got(nil, context.DeadlineExceeded, 31*time.Second); g != "error" {
-		t.Errorf("a failed read 31 s later: %s, want the error", g)
+	// After 10 s an empty reading is shown as it is.
+	if m, _ := read(json.RawMessage(`{}`), nil, false, 11*time.Second); title(m) != nil {
+		t.Errorf("an empty read 11 s later: %v, want nothing playing", m)
 	}
 
-	// Pausing shows at once: a paused player still names its track.
-	paused := json.RawMessage(`{"player":"Music","state":"paused","title":"Song"}`)
+	// A slow read rides on the last track for up to 30 s; a machine that went offline doesn't.
 	e = &nowEntry{}
-	got(song, nil, 0)
-	if g := got(paused, nil, time.Second); g != string(paused) {
-		t.Errorf("paused: %s", g)
+	read(song, nil, false, 0)
+	if m, err := read(nil, context.DeadlineExceeded, true, 20*time.Second); err != nil || title(m) != "Song" {
+		t.Errorf("a slow read 20 s later: %v %v, want the last track", m, err)
+	}
+	if _, err := read(nil, errors.New("that machine went offline"), false, 21*time.Second); err == nil {
+		t.Error("an offline machine kept showing its last track")
+	}
+	if _, err := read(nil, context.DeadlineExceeded, true, 31*time.Second); err == nil {
+		t.Error("a slow read 31 s later still showed the last track")
+	}
+
+	// Pausing shows at once: a paused player still names its track. A stopped player that
+	// names its track shows as stopped.
+	for _, state := range []string{"paused", "stopped"} {
+		e = &nowEntry{}
+		read(song, nil, false, 0)
+		res := json.RawMessage(`{"player":"Music","state":"` + state + `","title":"Song"}`)
+		if m, _ := read(res, nil, false, time.Second); m["state"] != state {
+			t.Errorf("%s: %v", state, m)
+		}
 	}
 
 	// A machine that never played anything shows nothing.
 	e = &nowEntry{}
-	if g := got(empty, nil, 0); g != string(empty) {
-		t.Errorf("nothing ever played: %s", g)
+	if m, _ := read(json.RawMessage(`{}`), nil, false, 0); title(m) != nil {
+		t.Errorf("nothing ever played: %v", m)
+	}
+}
+
+// The Dashboard's answer for a machine that went offline: no music, no media buttons.
+func TestHomeShowsAnOfflineMachineAtOnce(t *testing.T) {
+	h, _ := testHub(t)
+	done := make(chan struct{})
+	h.machines["pc"] = &Machine{pending: map[string]chan protocol.Envelope{}, done: done,
+		send: func([]byte) bool { return true }}
+	h.home.now = map[string]*nowEntry{"pc": {track: json.RawMessage(`{"state":"playing","title":"Song"}`), trackAt: time.Now()}}
+	close(done)              // the agent drops: Call fails with "went offline"
+	delete(h.machines, "pc") // and the hub forgets it, as the agent handler does
+	res, err := h.nowPlaying(context.Background(), "pc", false)
+	if err == nil {
+		t.Fatalf("got %s, want the offline error", res)
 	}
 }
