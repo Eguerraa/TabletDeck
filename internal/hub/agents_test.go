@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -120,5 +121,54 @@ func TestNowEntryKeepsLastGoodAnswer(t *testing.T) {
 	e.store(nil, context.DeadlineExceeded)
 	if string(e.res) != `{"title":"Song"}` || e.err == nil {
 		t.Fatalf("res=%s err=%v", e.res, e.err)
+	}
+}
+
+// A failed read, or a player that briefly reports no track (an AutoMix or crossfade between
+// songs), keeps the last track on the Dashboard instead of emptying the music card.
+func TestNowPlayingHoldsTheLastTrack(t *testing.T) {
+	t0 := time.Now()
+	song := json.RawMessage(`{"player":"Music","state":"playing","title":"Song"}`)
+	empty := json.RawMessage(`{}`)
+	stopped := json.RawMessage(`{"player":"Music","state":"stopped"}`)
+	e := &nowEntry{}
+	got := func(res json.RawMessage, err error, at time.Duration) string {
+		r, gotErr := e.steady(res, err, t0.Add(at))
+		if gotErr != nil {
+			return "error"
+		}
+		return string(r)
+	}
+	if g := got(song, nil, 0); g != string(song) {
+		t.Fatalf("a playing track: %s", g)
+	}
+	if g := got(empty, nil, 3*time.Second); g != string(song) {
+		t.Errorf("an empty read 3 s later (a transition): %s, want the last track", g)
+	}
+	if g := got(stopped, nil, 5*time.Second); g != string(song) {
+		t.Errorf("a stopped read 5 s later: %s, want the last track", g)
+	}
+	if g := got(nil, context.DeadlineExceeded, 20*time.Second); g != string(song) {
+		t.Errorf("a failed read 20 s later: %s, want the last track", g)
+	}
+	if g := got(empty, nil, 15*time.Second); g != string(empty) {
+		t.Errorf("an empty read 15 s later: %s, want nothing playing", g)
+	}
+	if g := got(nil, context.DeadlineExceeded, 31*time.Second); g != "error" {
+		t.Errorf("a failed read 31 s later: %s, want the error", g)
+	}
+
+	// Pausing shows at once: a paused player still names its track.
+	paused := json.RawMessage(`{"player":"Music","state":"paused","title":"Song"}`)
+	e = &nowEntry{}
+	got(song, nil, 0)
+	if g := got(paused, nil, time.Second); g != string(paused) {
+		t.Errorf("paused: %s", g)
+	}
+
+	// A machine that never played anything shows nothing.
+	e = &nowEntry{}
+	if g := got(empty, nil, 0); g != string(empty) {
+		t.Errorf("nothing ever played: %s", g)
 	}
 }

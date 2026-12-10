@@ -46,6 +46,8 @@ type artEntry struct {
 // so switching machines can show their music at once.
 type nowEntry struct {
 	res      json.RawMessage // the last good answer, kept when a later read fails (#25)
+	track    json.RawMessage // the last answer that named a track
+	trackAt  time.Time       // when it was read
 	okAt     time.Time       // when res was read
 	err      error           // the last read's error, if it failed
 	at       time.Time       // when the last read finished, good or not
@@ -81,6 +83,7 @@ func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.
 	defer cancel()
 	res, err := h.Call(cctx, machine, protocol.MethodNowPlaying, struct{}{})
 	hs.mu.Lock()
+	defer hs.mu.Unlock()
 	if hs.now == nil {
 		hs.now = map[string]*nowEntry{}
 	}
@@ -90,7 +93,39 @@ func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.
 		hs.now[machine] = e
 	}
 	e.store(res, err)
-	hs.mu.Unlock()
+	return e.steady(res, err, time.Now())
+}
+
+// How long the Dashboard keeps showing the last track when a read fails, or when the player
+// says nothing is playing right after something was. Reading a Mac's players can stall for a
+// poll, and during an Apple Music AutoMix or a Spotify crossfade the player briefly reports no
+// track; without this, the music card would empty and come back a few seconds later.
+var (
+	holdOnError   = 30 * time.Second
+	holdOnSilence = 10 * time.Second
+)
+
+// steady returns what the Dashboard should show for a read: the read itself, unless it failed
+// or came back empty shortly after a track was playing, in which case the last track stands in.
+// A paused player still names its track, so pausing shows at once. Call with hs.mu held.
+func (e *nowEntry) steady(res json.RawMessage, err error, now time.Time) (json.RawMessage, error) {
+	var np struct {
+		State string `json:"state"`
+		Title string `json:"title"`
+	}
+	if err == nil && json.Unmarshal(res, &np) == nil && np.Title != "" {
+		if np.State == "playing" || np.State == "paused" || np.State == "unknown" {
+			e.track, e.trackAt = res, now
+		}
+		return res, nil
+	}
+	hold := holdOnSilence
+	if err != nil {
+		hold = holdOnError
+	}
+	if e.track != nil && now.Sub(e.trackAt) < hold {
+		return e.track, nil
+	}
 	return res, err
 }
 
