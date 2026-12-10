@@ -33,6 +33,7 @@ type AgentRec struct {
 	KeyHash  string    `json:"keyHash"`
 	Created  time.Time `json:"created"`
 	LastSeen time.Time `json:"lastSeen,omitempty"`
+	OS       string    `json:"os,omitempty"` // darwin, windows or linux, from the agent's last hello
 }
 
 type state struct {
@@ -170,6 +171,19 @@ func (s *Store) Agents() []AgentRec {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]AgentRec(nil), s.st.Agents...)
+}
+
+// SetAgentOS remembers an agent's system, so it can be shown while the agent is offline.
+func (s *Store) SetAgentOS(id, os string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, a := range s.st.Agents {
+		if a.ID == id && a.OS != os {
+			s.st.Agents[i].OS = os
+			_ = s.save()
+			return
+		}
+	}
 }
 
 func (s *Store) RemoveAgent(id string) bool {

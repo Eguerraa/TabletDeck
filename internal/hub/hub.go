@@ -163,7 +163,7 @@ func (h *Hub) Machines() []protocol.MachineInfo {
 	// include enrolled agents that are offline
 	for _, a := range h.Store.Agents() {
 		if _, ok := h.machines[a.ID]; !ok {
-			out = append(out, protocol.MachineInfo{ID: a.ID, Name: a.Name, Online: false})
+			out = append(out, protocol.MachineInfo{ID: a.ID, Name: a.Name, OS: a.OS, Online: false})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

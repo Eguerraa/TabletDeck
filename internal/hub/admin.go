@@ -30,10 +30,11 @@ func (h *Hub) adminRoutes(mux *http.ServeMux) {
 			Online   bool      `json:"online"`
 			Created  time.Time `json:"created"`
 			LastSeen time.Time `json:"lastSeen"`
+			OS       string    `json:"os,omitempty"`
 		}
 		var agents []agentOut
 		for _, a := range h.Store.Agents() {
-			agents = append(agents, agentOut{a.ID, a.Name, online[a.ID], a.Created, a.LastSeen})
+			agents = append(agents, agentOut{a.ID, a.Name, online[a.ID], a.Created, a.LastSeen, a.OS})
 		}
 		writeJSON(w, 200, map[string]any{
 			"title":       c.Title,
@@ -45,6 +46,7 @@ func (h *Hub) adminRoutes(mux *http.ServeMux) {
 			"devices":     h.Store.Devices(),
 			"agents":      agents,
 			"local":       h.Local.Name(),
+			"localOS":     h.Local.Hello().OS,
 		})
 	})
 

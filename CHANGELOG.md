@@ -4,8 +4,19 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Tablet
+- Each computer's name has a small mark for its system (Apple, Windows or Linux) in the top bar, the Screen menu, Monitoring and the admin page's Machines list. The hub remembers each agent's system, so the mark stays while it's offline.
+- Switching between computers in the top bar changes the Dashboard's music at once. The hub keeps the last reading of every connected computer while a Dashboard is open, and fetches their covers ahead of time.
+- The Up next ring was wrong for meetings more than an hour away: it showed an almost empty ring and a decimal ("3.7 hours"). It now shows hours and minutes (3:42) on a 12-hour ring, and minutes on a 60-minute ring under an hour. During a meeting it shows the time left.
+
 ### Windows
-- A Windows app for running the hub on a PC: `TabletDeck-<version>-windows-setup.exe` installs the hub, the admin window and a tray icon. On first launch it sets the hub to start at sign-in. The tray menu opens the admin page, pairs a device, starts and stops the hub and opens its log. Dashboard music, calendar and button actions such as opening apps still need a Mac agent.
+- A Windows app: `TabletDeck-<version>-windows-setup.exe` installs TabletDeck as the hub or as an agent of a hub on another computer; the installer asks which. As the hub, it starts the hub at sign-in and shows the admin page. As an agent, you paste the command from the hub's Add a machine page and the window shows whether it's connected. The tray menu starts and stops it, opens its log, and switches between hub and agent.
+- The Mac app can be an agent too: Hub or Agent… in the menu bar icon.
+- The app icon no longer has a white square behind its rounded corners, on Windows and on the Mac.
+- Buttons work on Windows: opening apps (by their Start menu name, with their icons), files and links, hotkeys (`cmd` becomes Ctrl), text snippets, media keys, volume and microphone, screen off, lock, screenshots, window layouts and opening an app on a chosen screen.
+- Dashboard music on Windows, from Windows' media controls: Spotify, browser tabs, Media Player and most music apps, with cover art, controls and the system volume. A new helper, `tabletdeck-system.exe`, does this part.
+- Monitoring shows top processes and the battery for Windows PCs.
+- With the hub on Windows or Linux, the Dashboard calendar comes from a Mac agent; choose which under General → Dashboard calendar from. The admin page says "This PC" instead of "This Mac" on a Windows hub.
 - `tabletdeck hub` and `tabletdeck agent` take `--log FILE`, for runs without a terminal.
 
 ## 2026.12.1

@@ -17,17 +17,25 @@ This guide takes about 20 minutes the first time. You need Windows 10 or 11 (64-
 | Mirroring a whole screen | yes |
 | External screen (the tablet as a second monitor) | yes, with the Virtual Display Driver |
 | Quality toggle, connection details, pointer drawn on the tablet, bitrate that backs off when Wi-Fi drops packets | yes |
+| Opening apps, files and links, hotkeys, text snippets, media keys, volume and microphone buttons | yes |
+| Window layouts, and opening an app on a chosen screen | yes |
+| Dashboard music: Spotify, browser tabs, Media Player and any other app that shows in Windows' media controls | yes |
+| Top processes and battery on the Monitoring view | yes |
+| Dashboard calendar | from a Mac, or calendar links (see below) |
 | Mirroring one window, the tablet browser, sound | not yet |
-| Opening apps, hotkeys, media keys, Dashboard calendar and music | not yet |
+| Unread counts, `applescript` and `shortcut` buttons | no, these are Mac features |
+
+Button settings written for a Mac work on the PC: `cmd` in a hotkey becomes Ctrl and `option` becomes Alt, and `open_app` takes the app's name as the Start menu shows it ("Google Chrome", "Calculator"). Windows only opens its own Calendar to Store apps, so a Windows PC can't supply the Dashboard's calendar; the hub reads it from a Mac instead, or from calendar links. See [Dashboard](dashboard.md#calendar).
 
 The streaming path is the same as on a Mac: the screen is captured on the GPU, encoded by the GPU's hardware H.264 encoder in low-latency mode with no B-frames, and sent straight to the tablet over WebRTC. The pointer travels on its own channel and the tablet draws it, so it moves without waiting for the next video frame.
 
-## 1. Get the two programs
+## 1. Get the three programs
 
-The agent is two files that sit in one folder. This guide uses `C:\TabletDeck`.
+The agent is three files that sit in one folder. This guide uses `C:\TabletDeck`.
 
 - `tabletdeck.exe`, the agent itself, written in Go.
 - `tabletdeck-mirror.exe`, the screen capture helper, written in C++. Only needed for mirroring and the external screen.
+- `tabletdeck-system.exe`, a small C++ helper for music, volume and app icons. Without it those three don't work, and everything else does.
 
 **`tabletdeck.exe`.** Build it on any machine with Go (the version in `go.mod`), from the repository folder:
 
@@ -43,7 +51,9 @@ On the PC itself, `go build -o tabletdeck.exe ./cmd/tabletdeck` is enough.
 2. Copy the `helpers\mirror-windows` folder from the repository to the PC.
 3. Run `build.cmd` in that folder. It finds the compiler on its own and writes `tabletdeck-mirror.exe` next to it.
 
-Put both files in `C:\TabletDeck`.
+**`tabletdeck-system.exe`.** The same way, from the `helpers\system-windows` folder. It needs the Windows SDK that comes with the Build Tools (version 10.0.17763 or newer).
+
+Put the three files in `C:\TabletDeck`.
 
 ## 2. Connect the PC to the hub
 
@@ -134,7 +144,7 @@ The RDP window closes and your desktop keeps running on the PC, where the agent 
 
 ```powershell
 Stop-ScheduledTask -TaskName "TabletDeck agent"
-# copy the new tabletdeck.exe and tabletdeck-mirror.exe into C:\TabletDeck
+# copy the new tabletdeck.exe, tabletdeck-mirror.exe and tabletdeck-system.exe into C:\TabletDeck
 Start-ScheduledTask -TaskName "TabletDeck agent"
 ```
 

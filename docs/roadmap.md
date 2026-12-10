@@ -62,7 +62,7 @@ Done since: a quality setting, the external screen, and Windows (whole screens a
 
 ## Dashboard (done, macOS)
 
-A desk screen like a stream-deck LCD: clock, next meeting with Join, today's and tomorrow's agenda (Calendar app through EventKit plus ICS feeds), now playing from Spotify or Music with controls, and media keys for other players. Browser tabs (YouTube and the like) are read over AppleScript, because macOS 15.4 closed the system "now playing" API to other apps. Weather and unread counts are there now. Not yet: Firefox, Windows and Linux (SMTC and MPRIS for music, Outlook or ICS for the calendar).
+A desk screen like a stream-deck LCD: clock, next meeting with Join, today's and tomorrow's agenda (Calendar app through EventKit plus ICS feeds), now playing from Spotify or Music with controls, and media keys for other players. Browser tabs (YouTube and the like) are read over AppleScript, because macOS 15.4 closed the system "now playing" API to other apps. Weather and unread counts are there now. Windows music now comes from its media controls (SMTC), which covers Spotify, every browser and most players; a Windows or Linux hub reads the calendar from a Mac agent. Not yet: Firefox on the Mac, and Linux music (MPRIS).
 
 ## Phase 4: Windows agent and maintenance
 

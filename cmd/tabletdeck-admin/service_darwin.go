@@ -77,7 +77,13 @@ func installService(hub, plist string) string {
 	if err := os.WriteFile(plist, []byte(agent), 0o644); err != nil {
 		return "Could not write " + plist + ": " + err.Error()
 	}
-	// the menu bar item at login, from wherever this app lives
+	writeMenubar(hub, filepath.Dir(plist))
+	return ""
+}
+
+// writeMenubar adds a LaunchAgent that opens this app's menu bar item at login, from wherever
+// the app lives.
+func writeMenubar(hub, dir string) {
 	app := filepath.Dir(filepath.Dir(filepath.Dir(hub))) // …/TabletDeck.app
 	menu := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -90,8 +96,7 @@ func installService(hub, plist string) string {
   <key>RunAtLoad</key><true/>
 </dict></plist>
 `, launchdLabel, xmlEsc(app))
-	os.WriteFile(filepath.Join(filepath.Dir(plist), launchdLabel+".menubar.plist"), []byte(menu), 0o644)
-	return ""
+	os.WriteFile(filepath.Join(dir, launchdLabel+".menubar.plist"), []byte(menu), 0o644)
 }
 
 func xmlEsc(s string) string {
@@ -146,4 +151,98 @@ func startHub() string {
 // stopHub unloads the service until it is started again (or the next login).
 func stopHub() {
 	launchctl("bootout", "gui/"+fmt.Sprint(os.Getuid())+"/"+launchdLabel)
+}
+
+// ---------- agent mode ----------
+
+// A Mac can also be an agent of a hub on another computer. That needs the app from a release,
+// which carries the tabletdeck program; a source checkout runs "tabletdeck agent" itself.
+var canAgent = bundledHub() != ""
+
+const agentLabel = launchdLabel + ".agent"
+
+func agentPlist() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Library", "LaunchAgents", agentLabel+".plist")
+}
+
+func agentInstalled() bool {
+	p := plistProgram(agentPlist())
+	return p != "" && p == bundledHub()
+}
+
+// installAgentService writes the LaunchAgent that runs the bundled agent at login.
+func installAgentService(hub, plist string) string {
+	if strings.Contains(hub, "/AppTranslocation/") {
+		return "Move TabletDeck to the Applications folder first, then open it again."
+	}
+	data := dataDir()
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return "Could not create " + data + ": " + err.Error()
+	}
+	log := filepath.Join(data, "agent.log")
+	agent := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>%s</string>
+  <key>ProgramArguments</key><array>
+    <string>%s</string><string>agent</string>
+    <string>--data</string><string>%s</string>
+  </array>
+  <key>WorkingDirectory</key><string>%s</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>%s</string>
+  <key>StandardErrorPath</key><string>%s</string>
+</dict></plist>
+`, agentLabel, xmlEsc(hub), xmlEsc(data), xmlEsc(data), xmlEsc(log), xmlEsc(log))
+	os.MkdirAll(filepath.Dir(plist), 0o755)
+	if err := os.WriteFile(plist, []byte(agent), 0o644); err != nil {
+		return "Could not write " + plist + ": " + err.Error()
+	}
+	writeMenubar(hub, filepath.Dir(plist))
+	return ""
+}
+
+func startAgent() string {
+	hub := bundledHub()
+	if hub == "" {
+		return "Agent mode needs the TabletDeck app from a release"
+	}
+	uid := fmt.Sprint(os.Getuid())
+	if !agentInstalled() {
+		if msg := installAgentService(hub, agentPlist()); msg != "" {
+			return msg
+		}
+		launchctl("bootout", "gui/"+uid+"/"+agentLabel)
+		time.Sleep(500 * time.Millisecond)
+	}
+	if _, err := launchctl("kickstart", "-k", "gui/"+uid+"/"+agentLabel); err != nil {
+		if out, err := launchctl("bootstrap", "gui/"+uid, agentPlist()); err != nil {
+			return "Could not start the agent: " + string(out)
+		}
+	}
+	return ""
+}
+
+func stopAgent() { launchctl("bootout", "gui/"+fmt.Sprint(os.Getuid())+"/"+agentLabel) }
+
+func removeAgent() {
+	stopAgent()
+	os.Remove(agentPlist())
+}
+
+// removeHub stops the hub and no longer starts it at login (this Mac became an agent). Only
+// the app's own hub is removed, never one set up from a source checkout.
+func removeHub() {
+	if p := plistProgram(hubPlist()); p == "" || p != bundledHub() {
+		return
+	}
+	stopHub()
+	os.Remove(hubPlist())
+}
+
+func runCLI(args ...string) (string, error) {
+	out, err := exec.Command(bundledHub(), args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
 }

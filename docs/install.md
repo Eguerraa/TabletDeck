@@ -4,8 +4,8 @@ Ready-made builds are on the [Releases page](https://github.com/Eguerraa/TabletD
 
 | File | What it is |
 |---|---|
-| `TabletDeck-<version>-macos.zip` | The Mac app: the hub, the admin window and the calendar and mirroring helpers, for Apple silicon and Intel |
-| `TabletDeck-<version>-windows-setup.exe` | The Windows app: the hub, the admin window and a tray icon, as an installer |
+| `TabletDeck-<version>-macos.zip` | The Mac app, as the hub or as an agent of another hub, with the calendar and mirroring helpers, for Apple silicon and Intel |
+| `TabletDeck-<version>-windows-setup.exe` | The Windows app, as the hub or as an agent of another hub, with a tray icon, as an installer |
 | `TabletDeck-<version>-windows-x64.zip` | The agent for a Windows 10/11 PC, with an install script |
 | `tabletdeck-<version>-linux-amd64.tar.gz`, `…-arm64.tar.gz` | The `tabletdeck` program for Linux (hub or agent), with systemd service files |
 | `SHA256SUMS.txt` | Checksums to check a download against |
@@ -14,7 +14,7 @@ Versions are dates: `2026.12.1` is the first release of December 2026, `2026.12.
 
 The builds aren't signed with an Apple or Microsoft certificate (that costs money every year, and this is a free hobby project). They're built by GitHub Actions from the code in this repository, and the steps below get past the warnings. If you'd rather not run them, [build TabletDeck yourself](building.md).
 
-## Mac (the hub)
+## Mac
 
 1. Unzip `TabletDeck-<version>-macos.zip` and drag **TabletDeck** into **Applications**. It has to run from there.
 2. Open it. macOS says it can't check the app for malicious software. Click **Done**, then open System Settings → Privacy & Security, scroll down and click **Open Anyway** next to the message about TabletDeck. Or, in Terminal:
@@ -25,6 +25,8 @@ The builds aren't signed with an Apple or Microsoft certificate (that costs mone
 
 3. Open TabletDeck again. On first launch it installs the hub as a login item, starts it and shows the admin page. A menu bar icon stays after you close the window.
 4. Pair the tablet: **Pair a device** in the admin page, then scan the QR code with the tablet. [Getting started](getting-started.md#pair-a-tablet) has the details.
+
+**As an agent instead.** If your hub runs on another computer, choose **Hub or Agent…** in the menu bar icon, then **As an agent**. On the hub's admin page, open **Machines** → **Add a machine**, copy the command it shows and paste it into the Mac's window. The Mac then runs the agent at login instead of the hub, and the window shows whether it's connected. The same menu item switches it back to the hub.
 
 The hub's settings and data live in `~/Library/Application Support/tabletdeck` (`hub.json` is the configuration). Features that need a macOS permission ask for it the first time; the list is in [Getting started](getting-started.md#macos-permissions). In System Settings the entries are called `tabletdeck-hub`, `tabletdeck-mirror` and `tabletdeck-calendar`.
 
@@ -41,18 +43,25 @@ rm ~/Library/LaunchAgents/com.local.tabletdeck.plist ~/Library/LaunchAgents/com.
 rm -rf /Applications/TabletDeck.app "$HOME/Library/Application Support/tabletdeck"
 ```
 
-## Windows (the hub)
+## Windows (hub or agent)
 
-Use this when the PC runs the hub and your other computers, a Mac for example, connect to it as agents.
+The installer sets the PC up either as the hub, which tablets and your other computers connect to, or as an agent of a hub that runs on another computer, such as your Mac.
 
 1. Run `TabletDeck-<version>-windows-setup.exe`. Windows SmartScreen says it protected your PC: click **More info**, then **Run anyway**. That's the missing Microsoft signature.
 2. The installer asks for administrator rights, to install into Program Files and add a firewall rule for private networks.
-3. At the end, leave **Open TabletDeck** ticked. On first launch the app sets the hub to start at every sign-in (a Task Scheduler task called "TabletDeck hub"), starts it and shows the admin page.
+3. Choose **As the hub** or **As an agent**. On an update it starts on the current choice.
+4. At the end, leave **Open TabletDeck** ticked.
+   - **Hub:** the app sets the hub to start at every sign-in (a Task Scheduler task called "TabletDeck hub"), starts it and shows the admin page.
+   - **Agent:** the app asks for the command from your hub. On the hub's admin page, open **Machines** → **Add a machine**, copy the command and paste it in. The app connects, sets the agent to start at every sign-in (the task "TabletDeck agent"), and from then on shows whether it's connected. A PC already set up with `install.ps1` keeps its connection, and the app takes the agent over.
+
+To switch later, right-click the TabletDeck icon next to the clock and choose **Hub or agent…**. Only one of the two runs at a time.
+
+The rest of this section is about a PC that runs the hub.
 4. Pair the tablet with **Pair a device**, then add your other computers under **Machines** → **Add a machine**. On a Mac, that means the agent; see [Several computers](multiple-machines.md).
 
 TabletDeck's icon sits in the notification area next to the clock. Click it to open the window, or right-click for the menu: pair a device, start or stop the hub, open its log, quit. Closing the window leaves the icon and the hub running. The hub's settings are in `%APPDATA%\tabletdeck` (`hub.json`), and the log in `%APPDATA%\tabletdeck\hub.log`.
 
-What a Windows hub does differently: the Dashboard's music and unread counts come from the computer picked in the tablet's top bar, so pick your Mac there. The Dashboard calendar still reads only the hub's own machine, so use calendar links (ICS) under Integrations until that changes. Button actions such as opening apps or pressing hotkeys work on Mac agents, not yet on the Windows PC itself. Mirroring the PC's screen works as described in [Installing the agent on Windows](windows.md), including the Virtual Display Driver for the external screen.
+What a Windows hub does differently: the Dashboard calendar comes from your Mac, if one is connected as an agent (choose which under General → **Dashboard calendar from**), or from calendar links (ICS) under Integrations. Music comes from the computer picked in the tablet's top bar, either the PC or the Mac. Unread counts only come from a Mac. Buttons work on the PC itself (apps, hotkeys, window layouts) as well as on Mac agents; [Installing the agent on Windows](windows.md#what-you-get-on-windows) lists what works. Mirroring the PC's screen works as described there too, including the Virtual Display Driver for the external screen.
 
 The app needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11 and is on almost every Windows 10 PC; it says so if it's missing.
 

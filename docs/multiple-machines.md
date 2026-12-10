@@ -2,6 +2,8 @@
 
 One computer runs the hub. Every other computer you want to watch or control runs the agent and connects to the hub. Their stats appear on the tablet, and buttons can target them.
 
+The Mac and Windows apps do the setup below for you: choose **As an agent** (in the Windows installer, or **Hub or agent…** in the app's menu bar or tray icon) and paste the command from **Add a machine**. The rest of this page is for setting it up by hand, and for Linux.
+
 ## What works where
 
 | | macOS | Windows | Linux |

@@ -37,7 +37,8 @@ type Hub struct {
 	Integrations    []Integration   `json:"integrations,omitempty"`
 	Alerts          *Alerts         `json:"alerts,omitempty"`
 	Panel           *Panel          `json:"panel,omitempty"`
-	AutoPages       bool            `json:"autoPages,omitempty"` // switch tablet pages to match the app in front
+	AutoPages       bool            `json:"autoPages,omitempty"`       // switch tablet pages to match the app in front
+	CalendarMachine string          `json:"calendarMachine,omitempty"` // machine whose Calendar app feeds the Dashboard; "" = this one, else the first Mac
 	Layouts         []Layout        `json:"layouts,omitempty"`
 }
 

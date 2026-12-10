@@ -17,6 +17,7 @@ const (
 	tagStart = 3
 	tagStop  = 4
 	tagLog   = 5
+	tagRole  = 6
 	tagQuit  = 9
 )
 
@@ -114,6 +115,7 @@ var tray struct {
 	nid        notifyIconData
 	status     string
 	running    bool
+	agent      bool
 	handler    func(tag int)
 	taskbarMsg uintptr // "TaskbarCreated": Explorer restarted, add the icon again
 	trayProc   uintptr
@@ -193,8 +195,12 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 
 func showMenu() {
 	tray.mu.Lock()
-	status, running := tray.status, tray.running
+	status, running, agent := tray.status, tray.running, tray.agent
 	tray.mu.Unlock()
+	what := "hub"
+	if agent {
+		what = "agent"
+	}
 	m, _, _ := procCreatePopupMenu.Call()
 	add := func(flags uintptr, id int, text string) {
 		procAppendMenuW.Call(m, flags, uintptr(id), uintptr(unsafe.Pointer(utf16(text))))
@@ -208,11 +214,15 @@ func showMenu() {
 	add(mfGrayed, 0, status)
 	add(mfSeparator, 0, "")
 	add(mfString, tagOpen, "Open TabletDeck")
-	add(mfString, tagPair, "Pair a device…")
+	if !agent {
+		add(mfString, tagPair, "Pair a device…")
+	}
 	add(mfSeparator, 0, "")
-	add(gray(running), tagStart, "Start hub")
-	add(gray(!running), tagStop, "Stop hub")
-	add(mfString, tagLog, "Open hub log")
+	add(gray(running), tagStart, "Start "+what)
+	add(gray(!running), tagStop, "Stop "+what)
+	add(mfString, tagLog, "Open "+what+" log")
+	add(mfSeparator, 0, "")
+	add(mfString, tagRole, "Hub or agent…")
 	add(mfSeparator, 0, "")
 	add(mfString, tagQuit, "Quit TabletDeck")
 
@@ -249,4 +259,10 @@ func traySetStatus(text string, running bool) {
 	tray.nid.UFlags = nifTip
 	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&tray.nid)))
 	tray.nid.UFlags = nifMessage | nifIcon | nifTip
+}
+
+func traySetRole(agent bool) {
+	tray.mu.Lock()
+	tray.agent = agent
+	tray.mu.Unlock()
 }

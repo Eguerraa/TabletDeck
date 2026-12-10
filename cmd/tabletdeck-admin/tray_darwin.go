@@ -9,6 +9,7 @@ package main
 void tdSetup(void *win, int background);
 void tdShowWindow(void);
 void tdSetStatus(const char *text, int running);
+void tdSetRole(int agent);
 */
 import "C"
 
@@ -29,6 +30,7 @@ const (
 	tagStart = 3
 	tagStop  = 4
 	tagLog   = 5
+	tagRole  = 6
 	tagQuit  = 9
 )
 
@@ -53,4 +55,12 @@ func traySetStatus(text string, running bool) {
 		r = 1
 	}
 	C.tdSetStatus(cs, r)
+}
+
+func traySetRole(agent bool) {
+	a := C.int(0)
+	if agent {
+		a = 1
+	}
+	C.tdSetRole(a)
 }

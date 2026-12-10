@@ -107,6 +107,24 @@ func LoadAgentFile(dataDir string) (config.AgentFile, error) {
 // ErrRevoked means the hub no longer accepts this agent's key.
 var ErrRevoked = errors.New("the hub rejected this agent's key (removed in the admin page?); enroll again")
 
+// Status is what agent-status.json in the data folder says, for the desktop app to show.
+type Status struct {
+	Hub       string    `json:"hub"`
+	Name      string    `json:"name"`
+	Connected bool      `json:"connected"`
+	Error     string    `json:"error,omitempty"`
+	At        time.Time `json:"at"`
+}
+
+func StatusPath(dataDir string) string { return filepath.Join(dataDir, "agent-status.json") }
+
+func writeStatus(dataDir string, s Status) {
+	s.At = time.Now()
+	if b, err := json.Marshal(s); err == nil {
+		_ = os.WriteFile(StatusPath(dataDir), b, 0o600)
+	}
+}
+
 // RunRemote keeps a connection to the hub open, reconnecting with backoff.
 func RunRemote(ctx context.Context, dataDir string) error {
 	cfg, err := LoadAgentFile(dataDir)
@@ -122,6 +140,7 @@ func RunRemote(ctx context.Context, dataDir string) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		writeStatus(dataDir, Status{Hub: cfg.Hub, Name: a.Name(), Error: err.Error()})
 		if errors.Is(err, ErrRevoked) {
 			return err
 		}
@@ -153,6 +172,8 @@ func (a *Agent) session(ctx context.Context, client *http.Client, cfg config.Age
 	conn.SetReadLimit(1 << 20)
 	defer conn.CloseNow()
 	log.Printf("connected to hub %s as %q", cfg.Hub, a.Name())
+	writeStatus(a.DataDir, Status{Hub: cfg.Hub, Name: a.Name(), Connected: true})
+	defer writeStatus(a.DataDir, Status{Hub: cfg.Hub, Name: a.Name()})
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

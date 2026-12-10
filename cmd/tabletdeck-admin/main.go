@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 	"unsafe"
 )
@@ -98,32 +100,99 @@ async function go() {
 
 func main() {
 	background := flag.Bool("background", false, "start with only the menu bar item")
+	setup := flag.String("setup", "", `"hub" or "agent", as chosen in the installer`)
 	flag.Parse()
 
-	// First launch of a release build: install and start the bundled hub without asking.
-	if bundledHub() != "" && !serviceInstalled() {
+	ui := &agentUI{}
+	var roleMu sync.Mutex
+	role := loadRole()
+	if role == "" {
+		role = guessRole()
+	}
+	if !canAgent {
+		role = roleHub
+	}
+	ask := "" // the agent page's first view when the app has to ask
+	switch {
+	case *setup == roleHub && canAgent:
+		role = roleHub
+		saveRole(roleHub)
+		if agentInstalled() {
+			removeAgent()
+		}
+	case *setup == roleAgent && canAgent:
+		if enrolled() {
+			role = roleAgent
+			saveRole(roleAgent)
+			removeHub()
+		} else {
+			role, ask = "", "connect"
+		}
+	case role != "":
+		saveRole(role)
+	}
+	getRole := func() string { roleMu.Lock(); defer roleMu.Unlock(); return role }
+
+	// First launch of a release build: set up and start the bundled hub or agent without asking.
+	switch {
+	case role == roleHub && bundledHub() != "" && !serviceInstalled():
 		go startHub()
+	case role == roleAgent && enrolled() && !agentInstalled():
+		go startAgent()
 	}
 
 	url := adminURL()
 	w := newView("TabletDeck", 1180, 820)
 	defer w.Destroy()
-	if err := w.Bind("startHub", startHub); err != nil {
-		panic(err)
-	}
-
-	showingAdmin := false
+	showingAdmin, showingAgent := false, false
 	load := func(fragment string) {
+		if getRole() != roleHub {
+			if !showingAgent {
+				w.SetHtml(agentPage)
+				showingAgent, showingAdmin = true, false
+			}
+			return
+		}
 		url = adminURL()
 		if hubUp(url) {
 			w.Navigate(url + fragment)
-			showingAdmin = true
+			showingAdmin, showingAgent = true, false
 		} else if !showingAdmin {
 			w.SetHtml(offlinePage)
+			showingAgent = false
 		}
 	}
+	ui.role = func(r string) {
+		roleMu.Lock()
+		role = r
+		roleMu.Unlock()
+		traySetRole(r == roleAgent)
+		if r == roleHub {
+			w.Dispatch(func() { showingAgent = false; load("") })
+		}
+	}
+	askRole := func() {
+		w.SetHtml(strings.Replace(agentPage, "let st = {}, view = '', start = location.hash.slice(1);", "let st = {}, view = '', start = 'choose';", 1))
+		showingAgent, showingAdmin = true, false
+		trayShowWindow()
+	}
 
-	traySetup(w.Window(), *background, func(tag int) {
+	bind := func(name string, f interface{}) {
+		if err := w.Bind(name, f); err != nil {
+			panic(err)
+		}
+	}
+	bind("startHub", startHub)
+	bind("tdState", func() agentView { return ui.state(getRole()) })
+	bind("tdConnect", func(cmd, name string, mirror bool) { ui.connect(cmd, name, mirror) })
+	bind("tdMirror", func(on bool) { ui.mirror(on) })
+	bind("tdRestart", func() { ui.restart() })
+	bind("tdLog", func() { go openLog(filepath.Join(dataDir(), "agent.log")) })
+	bind("tdUseHub", func() { ui.useHub() })
+	bind("tdUseAgent", func() { ui.useAgent() })
+
+	traySetup(w.Window(), *background && role != "", func(tag int) {
+		agent := getRole() == roleAgent
 		switch tag {
 		case tagOpen:
 			if !showingAdmin {
@@ -134,23 +203,60 @@ func main() {
 			load("#pair")
 			trayShowWindow()
 		case tagStart:
-			go startHub()
+			if agent {
+				go startAgent()
+			} else {
+				go startHub()
+			}
 		case tagStop:
-			go stopHub()
+			if agent {
+				go stopAgent()
+			} else {
+				go stopHub()
+			}
 		case tagLog:
-			go openLog(filepath.Join(dataDir(), "hub.log"))
+			name := "hub.log"
+			if agent {
+				name = "agent.log"
+			}
+			go openLog(filepath.Join(dataDir(), name))
+		case tagRole:
+			if !canAgent {
+				w.SetHtml(strings.Replace(offlinePage, "<h1>The TabletDeck hub isn't running</h1>", "<h1>This copy runs only as the hub</h1><p>Hub or agent needs the TabletDeck app from a release. From a source checkout, run <code>tabletdeck agent</code> instead (docs/multiple-machines.md).</p>", 1))
+				showingAdmin, showingAgent = false, false
+				trayShowWindow()
+				return
+			}
+			askRole()
 		case tagQuit:
 			w.Terminate()
 		}
 	})
+	traySetRole(role == roleAgent)
 
-	if !*background || !hasTray {
+	switch {
+	case role == "":
+		w.SetHtml(strings.Replace(agentPage, "let st = {}, view = '', start = location.hash.slice(1);", "let st = {}, view = '', start = '"+ask+"';", 1))
+		showingAgent = true
+	case !*background || !hasTray:
 		load("")
 	}
 
-	// Menu bar status, and switch the window to the admin page once the hub is up.
+	// Tray status, and switch the window to the admin page once the hub is up.
 	go func() {
 		for {
+			if getRole() == roleAgent {
+				hub, _, _, connected, _ := agentStatus()
+				if connected {
+					traySetStatus("Agent · connected to "+hub, true)
+				} else if agentInstalled() {
+					traySetStatus("Agent · not connected", true)
+				} else {
+					traySetStatus("Agent not running", false)
+				}
+				time.Sleep(3 * time.Second)
+				continue
+			}
 			s, ok := fetchStatus(adminURL())
 			if ok {
 				online := 1 // this machine
@@ -161,14 +267,14 @@ func main() {
 				}
 				traySetStatus(fmt.Sprintf("Hub running · %d device%s · %d machine%s online",
 					len(s.Devices), plural(len(s.Devices)), online, plural(online)), true)
-				if !showingAdmin && (!*background || hasTray) {
+				if !showingAdmin && getRole() == roleHub && (!*background || hasTray) {
 					w.Dispatch(func() {
-						if !showingAdmin {
+						if !showingAdmin && getRole() == roleHub {
 							load("")
 						}
 					})
 				}
-			} else {
+			} else if getRole() == roleHub {
 				traySetStatus("Hub not running", false)
 			}
 			time.Sleep(3 * time.Second)

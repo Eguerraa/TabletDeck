@@ -178,17 +178,27 @@
   });
 
   // ---------- machines ----------
+  // A small mark for the system a computer runs, next to its name.
+  const OS_ICON = {
+    darwin: '<path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.8-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.8zM14.1 5.8c.6-.8 1.1-1.8 1-2.8-.9 0-2 .6-2.6 1.4-.6.7-1.1 1.7-1 2.7 1 .1 2-.5 2.6-1.3z"/>',
+    windows: '<path d="M3 5.6 10.4 4.6v7.1H3zM11.4 4.4 21 3v8.7h-9.6zM3 12.7h7.4v7.1L3 18.8zM11.4 12.7H21V21l-9.6-1.4z"/>',
+    linux: '<path d="M12 2.5c-2.2 0-3.6 1.8-3.6 4.3 0 1.4-.4 2.3-1.3 3.6-1.2 1.7-2.4 3.9-2.4 6 0 .9.3 1.6.8 2.1-.5.4-1.5.8-1.5 1.6 0 .9 1.4 1 3 1.4 1.1.3 1.8.9 2.6.9.8 0 1.2-.5 2.4-.5s1.6.5 2.4.5c.8 0 1.5-.6 2.6-.9 1.6-.4 3-.5 3-1.4 0-.8-1-1.2-1.5-1.6.5-.5.8-1.2.8-2.1 0-2.1-1.2-4.3-2.4-6-.9-1.3-1.3-2.2-1.3-3.6 0-2.5-1.4-4.3-3.6-4.3z"/><ellipse cx="12" cy="15" rx="3.1" ry="4.3" fill="var(--bg, #000)" opacity=".55"/><circle cx="10.6" cy="6.6" r=".9" fill="var(--bg, #000)"/><circle cx="13.4" cy="6.6" r=".9" fill="var(--bg, #000)"/>',
+  };
+  const osIcon = os => OS_ICON[os] ? `<svg class="os" viewBox="0 0 24 24" fill="currentColor" aria-label="${({ darwin: 'macOS', windows: 'Windows', linux: 'Linux' })[os]}" role="img">${OS_ICON[os]}</svg>` : '';
   function renderMachines() {
     const nav = $('#machines');
     nav.hidden = machines.length < 2;
     nav.innerHTML = machines.map(m =>
-      `<button data-id="${esc(m.id)}" class="${m.id === selected ? 'active' : ''}"><i class="${m.online ? 'on' : ''}"></i>${esc(m.name)}</button>`).join('');
+      `<button data-id="${esc(m.id)}" class="${m.id === selected ? 'active' : ''}"><i class="${m.online ? 'on' : ''}"></i>${osIcon(m.os)}${esc(m.name)}</button>`).join('');
   }
   function selectMachine(id) {
     if (!id) return;
     selected = id; store.set('td-machine', id);
     target = ''; store.set('td-target', '');
     renderMachines(); renderDash(); loadDisplays();
+    // On the Dashboard, show the new machine's music at once: first the hub's last reading of it,
+    // then a fresh one.
+    if (isHome()) loadHome(true);
   }
   $('#machines').addEventListener('click', e => selectMachine(e.target.closest('button')?.dataset.id));
   const online = id => machines.find(m => m.id === id)?.online ?? id === 'local';
@@ -430,7 +440,7 @@
   const OS_NAME = { darwin: 'macOS', windows: 'Windows', linux: 'Linux' };
   function machinePanel(m, s) {
     const on = m.online ?? true;
-    const head = `<header class="mon-head"><i class="${on ? 'on' : ''}"></i><b>${esc(m.name || m.id)}</b><span>${esc([OS_NAME[m.os] || m.os, s && on ? 'up ' + fmtUptime(s.uptime) : on ? 'waiting for data' : 'offline'].filter(Boolean).join(' · '))}</span></header>`;
+    const head = `<header class="mon-head"><i class="${on ? 'on' : ''}"></i>${osIcon(m.os)}<b>${esc(m.name || m.id)}</b><span>${esc([OS_NAME[m.os] || m.os, s && on ? 'up ' + fmtUptime(s.uptime) : on ? 'waiting for data' : 'offline'].filter(Boolean).join(' · '))}</span></header>`;
     if (!s || !on) return head;
     const row = (label, value, p, cls) => `<div class="mp-row"><span>${label}</span><b>${value}</b></div>${p == null ? '' : meter(p, cls)}`;
     return head + `
@@ -566,7 +576,7 @@
     const many = machines.length > 1, pcs = $('#menu-pcs');
     setText($('#menu-on'), many ? 'Computer' : `On ${m.name}`);
     pcs.hidden = !many;
-    if (many) setHTML(pcs, machines.map(x => `<button role="radio" aria-checked="${x.id === selected}" data-id="${esc(x.id)}" class="${x.id === selected ? 'active' : ''}"><i class="${x.online ? 'on' : ''}"></i>${esc(x.name)}</button>`).join(''));
+    if (many) setHTML(pcs, machines.map(x => `<button role="radio" aria-checked="${x.id === selected}" data-id="${esc(x.id)}" class="${x.id === selected ? 'active' : ''}"><i class="${x.online ? 'on' : ''}"></i>${osIcon(x.os)}${esc(x.name)}</button>`).join(''));
     for (const [id, text] of [['menu-extend', 'Use this tablet as a second monitor'], ['menu-apps', 'Show a window, a whole screen or the tablet browser']]) {
       const b = $('#' + id); b.disabled = !!why; setText(b.querySelector('span'), why || text);
     }
@@ -1029,12 +1039,19 @@
   }
   function hideArt() { artLayers().forEach(l => l.classList.remove('on')); }
 
-  async function loadHome() {
-    if (home.busy || document.hidden || !isHome() || !ws || ws.readyState !== 1) return;
+  async function loadHome(quick = false) {
+    if (document.hidden || !isHome() || !ws || ws.readyState !== 1) return;
+    // A read already running for another machine: ask again when it's back.
+    if (home.busy) { if (quick || home.busyFor !== selected) home.again = quick ? 'quick' : 'full'; return; }
     home.busy = true;
+    const machine = home.busyFor = selected;
+    let again = '';
     try {
       home.icons ||= {};
-      const d = await request('home', selected, { haveArt: home.art, haveIcons: Object.keys(home.icons) });
+      const d = await request('home', machine, { haveArt: home.art, haveIcons: Object.keys(home.icons), quick });
+      // The tablet switched machines while this was on its way: drop it and read the new one.
+      if (machine !== selected) { again = 'quick'; return; }
+      if (quick) again = 'full';
       for (const u of d.unread || []) if (u.icon) home.icons[u.app] = u.icon;
       const art = $('#np-art');
       // One failed read of the player shouldn't blank the cover and flip the colours: keep the
@@ -1073,7 +1090,11 @@
       home.data = d; home.at = Date.now();
       applyPalette();
       renderHome();
-    } catch { /* keep the last data */ } finally { home.busy = false; }
+    } catch { /* keep the last data */ } finally {
+      home.busy = false;
+      again = home.again || again; home.again = '';
+      if (again) loadHome(again === 'quick');
+    }
   }
 
   const clockFmt = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
@@ -1150,17 +1171,22 @@
     const join = e => e.hasLink ? `<button class="join" data-join="${esc(e.id)}">Join meeting</button>` : '';
     const el = $('#h-next');
     let html, cls = 'h-next glass reveal';
-    const left = s => { const m = Math.max(0, Math.round(s / 60)); return m < 60 ? [m, 'min'] : [Math.round(m / 6) / 10, 'hours']; };
+    // Time left as the ring shows it: under an hour the circle is 60 minutes, from an hour on
+    // it's 12 hours, like a clock face. The label is minutes ("42") or hours and minutes ("3:42").
+    const left = s => {
+      const m = Math.max(0, Math.round(s / 60));
+      return m < 60 ? [m, 'min', m / 60] : [`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, 'hours', Math.min(1, m / 720)];
+    };
     if (cur) {
       cls += ' live';
       const [n, u] = left(cur.end - now);
-      html = ring((now - cur.start) / Math.max(60, cur.end - cur.start), n, `${u} left`) +
+      html = ring((cur.end - now) / Math.max(60, cur.end - cur.start), n, `${u} left`) +
         `<div><span class="cap">Now</span><div class="t">${esc(cur.title || 'Busy')}</div><div class="w">Until ${hm(cur.end)}${next && dayKey(next.start) === dayKey(now) ? ` · then ${esc(next.title)}` : ''}</div>${join(cur)}</div>`;
     } else if (next) {
       const tomorrow = dayKey(next.start) !== dayKey(now);
       if (next.start - now <= 300) cls += ' soon';
-      const [n, u] = left(next.start - now);
-      html = ring(1 - (next.start - now) / 3600, tomorrow ? hm(next.start).replace(/\s?[AP]M$/i, '') : n, tomorrow ? 'tomorrow' : u) +
+      const [n, u, frac] = left(next.start - now);
+      html = ring(tomorrow ? 1 : frac, tomorrow ? hm(next.start).replace(/\s?[AP]M$/i, '') : n, tomorrow ? 'tomorrow' : u) +
         `<div><span class="cap">${tomorrow ? 'Tomorrow' : 'Up next'}</span><div class="t">${esc(next.title || 'Busy')}</div><div class="w">${tomorrow ? hm(next.start) : `In ${dur(next.start - now)} · ${hm(next.start)}`}${next.location && !/^https?:|[/\\]{2}/i.test(next.location) ? ` · ${esc(next.location)}` : ''}</div>${join(next)}</div>`;
     } else {
       html = ring(1, '✓', 'free') + `<div><span class="cap">Up next</span><div class="free">You're free</div><div class="w">No more meetings today</div></div>`;
