@@ -4,6 +4,13 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Hub
+- When an agent reconnects, the old connection closing no longer clears the new one's values or marks it offline, so button states don't flicker and alerts on `online` don't fire. (#22)
+- A button press or Dashboard read waiting on an agent that drops fails at once ("that machine went offline") instead of after 30 s. (#23)
+- Calls to an agent keep the caller's own deadline, so the first calendar read can wait for the permission prompt instead of being cut off at 30 s and started again. (#24)
+- A failed background read keeps the last music a computer reported, so switching to it on the Dashboard doesn't show nothing. (#25)
+- With allowed networks set to "auto", the hub checks the networks it's on every 30 s, so a hub that started before Wi-Fi was up, or a laptop that changed networks, lets its tablets in. (#31)
+
 ### Apps (hub or agent)
 - **Hub or agent…** no longer jumps back to the admin page after 3 seconds on a running hub, so the choice can be made. (#32)
 - **Connect to a different hub** checks the new code before stopping the agent that works, so a wrong or expired code leaves it running. (#33)
