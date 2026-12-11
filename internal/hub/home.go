@@ -231,13 +231,19 @@ func unsupported(err error) bool {
 // calendarMachine picks the machine that reads the Calendar app for the Dashboard: the one
 // set in the config, else the hub's own machine when it's a Mac, else the first Mac agent online.
 func (h *Hub) calendarMachine() string {
-	if ref := h.Cfg.Get().CalendarMachine; ref != "" {
-		return h.resolveMachine(ref)
+	return pickCalendarMachine(h.Cfg.Get().CalendarMachine, h.Local.Hello().OS, h.Machines, h.resolveMachine)
+}
+
+// pickCalendarMachine is calendarMachine's rule, given the config value, the hub's own
+// system, the machines (local first, then by name) and a way to resolve a config value.
+func pickCalendarMachine(ref, localOS string, machines func() []protocol.MachineInfo, resolve func(string) string) string {
+	if ref != "" {
+		return resolve(ref)
 	}
-	if h.Local.Hello().OS == "darwin" {
+	if localOS == "darwin" {
 		return LocalID
 	}
-	for _, m := range h.Machines() {
+	for _, m := range machines() {
 		if m.Online && m.OS == "darwin" {
 			return m.ID
 		}
