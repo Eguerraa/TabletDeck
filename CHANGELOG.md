@@ -23,6 +23,13 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - A check that is down now says why in `<name>.error`, for example `connection refused`, `timed out`, `unknown host name` or `HTTP 503`, so a button or an alert can show it. It's empty while the check is up. An address with no port that isn't a web address now says so instead of failing quietly. (#68)
 - Two targets whose names become the same variable, such as "My NAS" and "my-nas", overwrote each other's values. Saving them is now refused with a message naming both. A hub.json edited by hand still runs the first of the two and shows the problem under Integrations, and the admin page won't save other changes until the names are fixed. (#68)
 
+### Hub
+- The Dashboard no longer waits on app icons and music covers. The hub now fetches them in the background and sends them with the next update, downloads each cover once even when two tablets ask for it, and waits a minute before trying an icon, or 5 minutes before trying a cover, that failed again. Before, each app whose icon couldn't be read held up every Dashboard update for up to 5 seconds. (#26)
+- Answers to a tablet's button presses and Dashboard requests are no longer lost when the tablet is slow to read. Only the live stats are dropped now; an answer waits up to 10 seconds for room. One tablet can have at most 8 requests running at once; a ninth gets a "busy" answer straight away. (#27)
+- A request to the hub's own machine now stops waiting when the tablet disconnects. Before, the hub waited for the program it ran to finish, up to two and a half minutes for the calendar. (#28)
+- Removing an agent now removes its variables, so its name leaves the variable picker, and the Dashboard forgets its music and icons. (#29)
+- After 20 failed sign-ins or PIN tries, an address is now blocked for 10 minutes from the 20th try, as the troubleshooting guide says. Before, the block ended 10 minutes after the first try. Unused agent codes and old failure counts are now cleared from memory. (#30)
+
 ## 2026.12.5
 
 ### Security

@@ -205,9 +205,16 @@ func TestFailCounterBlocks(t *testing.T) {
 		t.Error("one address's failures blocked another")
 	}
 
-	// The block lasts 10 minutes from the first failure.
+	// The block lasts 10 minutes from the failure that crossed the limit, not from the first
+	// one, as docs/troubleshooting.md says (#30).
 	f.mu.Lock()
 	f.m["192.168.1.66"].since = time.Now().Add(-11 * time.Minute)
+	f.mu.Unlock()
+	if !f.blocked("192.168.1.66") {
+		t.Error("block lifted 10 minutes after the first failure instead of after the 20th")
+	}
+	f.mu.Lock()
+	f.m["192.168.1.66"].blockedUntil = time.Now().Add(-time.Second)
 	f.mu.Unlock()
 	if f.blocked("192.168.1.66") {
 		t.Error("still blocked after 10 minutes")

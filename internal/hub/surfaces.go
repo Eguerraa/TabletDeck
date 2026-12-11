@@ -27,12 +27,35 @@ type surface struct {
 	mirrors  map[string]string // mirroring session -> machine, stopped when the surface disconnects
 }
 
+// send queues a broadcast (stats, states, config). A slow tablet misses it: the next one comes
+// in 2 s.
 func (s *surface) send(b []byte) {
 	select {
 	case s.out <- b:
-	default: // slow client: drop this update, the next one comes in 2 s
+	default:
 	}
 }
+
+// replyWait is how long a reply waits for room in a slow tablet's queue.
+var replyWait = 10 * time.Second
+
+// reply queues the answer to one of the tablet's requests. Unlike a broadcast it isn't
+// dropped when the queue is full, because the tablet would wait for it until its own timeout
+// (#27); it waits for room until the connection closes or replyWait passes.
+func (s *surface) reply(ctx context.Context, b []byte) {
+	t := time.NewTimer(replyWait)
+	defer t.Stop()
+	select {
+	case s.out <- b:
+	case <-ctx.Done():
+	case <-t.C:
+		log.Printf("device %q: reply dropped, its connection is stuck", s.device.Name)
+	}
+}
+
+// maxSurfaceRequests is how many requests from one tablet run at once. Further ones are
+// answered "busy" straight away.
+const maxSurfaceRequests = 8
 
 func (h *Hub) broadcast(b []byte) {
 	h.mu.RLock()
@@ -146,7 +169,14 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 			case <-refresh.C:
 				if t, seq := h.Store.NewDeviceToken(dev.ID); t != "" {
 					if b, err := protocol.Marshal(protocol.TypeToken, "", "", map[string]any{"token": t, "seq": seq}); err == nil {
-						s.send(b)
+						// Written here rather than queued, so a full queue can't lose it.
+						wctx, c := context.WithTimeout(ctx, 10*time.Second)
+						err := conn.Write(wctx, websocket.MessageText, b)
+						c()
+						if err != nil {
+							cancel()
+							return
+						}
 					}
 				}
 			case <-ping.C:
@@ -171,6 +201,7 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	who := dev.Name + " (" + ip + ")"
+	slots := make(chan struct{}, maxSurfaceRequests)
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -189,7 +220,22 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		go h.surfaceRequest(ctx, s, req, who)
+		// When the tablet already has maxSurfaceRequests running, answer "busy" at once rather
+		// than stop reading: the connection's pongs are only seen while it reads.
+		select {
+		case slots <- struct{}{}:
+		default:
+			if req.ID != "" {
+				if b, err := json.Marshal(protocol.Envelope{Type: protocol.TypeResult, ID: req.ID, Error: "busy: too many requests at once, try again"}); err == nil {
+					s.send(b)
+				}
+			}
+			continue
+		}
+		go func() {
+			defer func() { <-slots }()
+			h.surfaceRequest(ctx, s, req, who)
+		}()
 	}
 }
 
@@ -293,7 +339,7 @@ func (h *Hub) surfaceRequest(ctx context.Context, s *surface, req protocol.Envel
 	}
 	reply.Data = res
 	b, _ := json.Marshal(reply)
-	s.send(b)
+	s.reply(ctx, b)
 }
 
 func mirrorWhat(t protocol.MirrorTarget) string {
