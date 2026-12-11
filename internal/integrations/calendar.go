@@ -50,6 +50,7 @@ type meeting struct {
 	Start time.Time
 	End   time.Time
 	Link  string
+	UID   string
 }
 
 type calendar struct {
@@ -99,7 +100,7 @@ func (c *calendar) Run(ctx context.Context, env *Env) error {
 	var retry retrier
 	defer retry.stop()
 	load := func() <-chan time.Time {
-		var all []meeting
+		var feeds [][]meeting
 		var errs []string
 		now := time.Now()
 		for i, u := range urls {
@@ -108,9 +109,9 @@ func (c *calendar) Run(ctx context.Context, env *Env) error {
 				errs = append(errs, fmt.Sprintf("calendar %d: %v", i+1, err))
 				continue
 			}
-			all = append(all, ms...)
+			feeds = append(feeds, ms)
 		}
-		sort.Slice(all, func(i, j int) bool { return all[i].Start.Before(all[j].Start) })
+		all := mergeFeeds(feeds)
 		c.mu.Lock()
 		if len(errs) < len(urls) || c.meetings == nil { // keep the last good list if every feed failed
 			c.meetings = all
@@ -139,6 +140,57 @@ func (c *calendar) Run(ctx context.Context, env *Env) error {
 			c.publish(time.Now())
 		}
 	}
+}
+
+// mergeFeeds joins the meetings of several calendars, sorted by start. A meeting found in more
+// than one calendar (an invite in both the work and the personal calendar) is kept once (#66):
+// it's the same meeting when it starts at the same moment and has the same UID, or, since a
+// copied invite may get a new UID, the same title. Meetings within one calendar are never
+// merged, as a calendar can hold two different events with the same title and time.
+func mergeFeeds(feeds [][]meeting) []meeting {
+	type key struct {
+		at int64
+		id string
+	}
+	var all []meeting
+	var feedOf []int        // which calendar each meeting in all came from
+	seen := map[key][]int{} // -> indexes in all
+	for f, ms := range feeds {
+		used := map[int]bool{} // meetings of earlier calendars this one already matched
+		for _, m := range ms {
+			// The UID first: it's the surer match, and a title match taken first could use up
+			// the meeting a later copy matches by UID.
+			var keys []key
+			if m.UID != "" {
+				keys = append(keys, key{m.Start.UnixNano(), "u:" + m.UID})
+			}
+			keys = append(keys, key{m.Start.UnixNano(), "t:" + strings.ToLower(strings.Join(strings.Fields(m.Title), " "))})
+			dup := -1
+		find:
+			for _, k := range keys {
+				for _, i := range seen[k] {
+					if feedOf[i] != f && !used[i] {
+						dup = i
+						break find
+					}
+				}
+			}
+			if dup >= 0 {
+				used[dup] = true
+				if all[dup].Link == "" && m.Link != "" {
+					all[dup].Link = m.Link
+				}
+				continue
+			}
+			all = append(all, m)
+			feedOf = append(feedOf, f)
+			for _, k := range keys {
+				seen[k] = append(seen[k], len(all)-1)
+			}
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Start.Before(all[j].Start) })
+	return all
 }
 
 func fetchMeetings(ctx context.Context, url string, from, to time.Time) ([]meeting, error) {
@@ -229,7 +281,7 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 	build := func(e *ics.VEvent, start, end time.Time) meeting {
 		return meeting{
 			Title: strings.NewReplacer(`\,`, ",", `\;`, ";", `\n`, " ").Replace(text(e, ics.ComponentPropertySummary)),
-			Start: start, End: end,
+			Start: start, End: end, UID: text(e, ics.ComponentPropertyUniqueId),
 			Link: meetingLink(text(e, ics.ComponentPropertyUrl), text(e, ics.ComponentPropertyLocation),
 				text(e, "X-MICROSOFT-SKYPETEAMSMEETINGURL"), text(e, "X-GOOGLE-CONFERENCE"), text(e, ics.ComponentPropertyDescription)),
 		}

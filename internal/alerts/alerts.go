@@ -44,6 +44,21 @@ type ruleState struct {
 	notified bool // the firing message for this episode went out (the cooldown may hold it back)
 	lastSent time.Time
 	missing  time.Time // when the condition's variable went missing, zero while it's there
+	restored bool      // loaded from alerts-state.json and its variable not seen since
+}
+
+// startupGrace is added to missingGrace for an alert that was firing before a restart and whose
+// variable hasn't been published yet: after a reboot the network, and so the integration, may
+// take a while, and a "back to normal" then would be false (#63).
+var startupGrace = 10 * time.Minute
+
+// savedState is the part of a rule's state kept in alerts-state.json, so a restart doesn't send
+// every alert that is still true again (#63). The ForSec timer isn't kept: a rule that wasn't
+// firing yet starts counting again, as it would have before.
+type savedState struct {
+	Firing   bool      `json:"firing,omitempty"`
+	Notified bool      `json:"notified,omitempty"`
+	LastSent time.Time `json:"lastSent"`
 }
 
 // missingGrace is how long a firing alert waits, on top of its ForSec, for a missing variable to
@@ -57,8 +72,11 @@ type Engine struct {
 	cfg     func() *config.Alerts
 	tablet  func(Event)
 	path    string
+	stPath  string
 
 	mu      sync.Mutex
+	saved   []byte // alerts-state.json as last written
+	saveMu  sync.Mutex
 	state   map[string]*ruleState
 	history []Event
 	client  *http.Client
@@ -67,9 +85,20 @@ type Engine struct {
 
 func New(dataDir string, v *vars.Store, sec *integrations.Secrets, cfg func() *config.Alerts, tablet func(Event)) *Engine {
 	e := &Engine{vars: v, secrets: sec, cfg: cfg, tablet: tablet, path: filepath.Join(dataDir, "alerts-history.json"),
-		state: map[string]*ruleState{}, client: &http.Client{Timeout: 10 * time.Second}, queue: make(chan Event, 100)}
+		stPath: filepath.Join(dataDir, "alerts-state.json"),
+		state:  map[string]*ruleState{}, client: &http.Client{Timeout: 10 * time.Second}, queue: make(chan Event, 100)}
 	if b, err := os.ReadFile(e.path); err == nil {
 		_ = json.Unmarshal(b, &e.history)
+	}
+	if b, err := os.ReadFile(e.stPath); err == nil {
+		var saved map[string]savedState
+		if err := json.Unmarshal(b, &saved); err != nil {
+			log.Printf("alerts: ignoring %s: %v", e.stPath, err)
+		}
+		for id, s := range saved {
+			e.state[id] = &ruleState{firing: s.Firing, notified: s.Notified, lastSent: s.LastSent, restored: true}
+		}
+		e.saved = b
 	}
 	go func() {
 		for ev := range e.queue {
@@ -119,9 +148,13 @@ func (e *Engine) Evaluate() {
 				if st.missing.IsZero() {
 					st.missing = now
 				}
+				grace := missingGrace
+				if st.restored {
+					grace += startupGrace
+				}
 				if !st.firing {
 					st.since = time.Time{}
-				} else if now.Sub(st.missing) >= time.Duration(r.ForSec)*time.Second+missingGrace {
+				} else if now.Sub(st.missing) >= time.Duration(r.ForSec)*time.Second+grace {
 					st.firing, st.since = false, time.Time{}
 					if r.Resolved && st.notified {
 						toSend = append(toSend, e.event(r, "resolved", now))
@@ -130,7 +163,7 @@ func (e *Engine) Evaluate() {
 				}
 				continue
 			}
-			st.missing = time.Time{}
+			st.missing, st.restored = time.Time{}, false
 			if res {
 				if st.since.IsZero() {
 					st.since = now
@@ -167,7 +200,11 @@ func (e *Engine) Evaluate() {
 			delete(e.state, id)
 		}
 	}
+	snap := e.snapshot()
 	e.mu.Unlock()
+	// Saved before the messages go out: if the hub stops in between, a message can be lost,
+	// but none is sent twice.
+	e.saveState(snap)
 	for _, ev := range toSend {
 		select {
 		case e.queue <- ev:
@@ -175,6 +212,38 @@ func (e *Engine) Evaluate() {
 			log.Printf("alert queue full; dropped %s %s", ev.Rule, ev.State)
 		}
 	}
+}
+
+// snapshot encodes the state worth keeping across a restart. Called with e.mu held.
+func (e *Engine) snapshot() []byte {
+	out := map[string]savedState{}
+	for id, st := range e.state {
+		if st.firing || st.notified || !st.lastSent.IsZero() {
+			out[id] = savedState{Firing: st.firing, Notified: st.notified, LastSent: st.lastSent}
+		}
+	}
+	b, _ := json.Marshal(out) // map keys are sorted, so equal states encode the same
+	return b
+}
+
+// saveState writes alerts-state.json when it changed. It's written to a temporary file and
+// renamed, so a crash mid-write leaves the previous state rather than half a file.
+func (e *Engine) saveState(b []byte) {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
+	if bytes.Equal(b, e.saved) {
+		return
+	}
+	tmp := e.stPath + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		log.Printf("alerts: saving state: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, e.stPath); err != nil {
+		log.Printf("alerts: saving state: %v", err)
+		return
+	}
+	e.saved = b
 }
 
 // Firing lists the ids of rules that are firing now.
