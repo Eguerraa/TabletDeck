@@ -2,6 +2,11 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Install
+- `scripts/autostart.sh install` on a Mac without Go or the Xcode command line tools now says what's missing and points to the ready-made app, instead of stopping at `go: command not found`.
+
 ## 2026.12.3
 
 ### Security
