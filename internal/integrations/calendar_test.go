@@ -111,9 +111,9 @@ func TestMergeFeedsDropsCrossFeedDuplicates(t *testing.T) {
 	}
 	personal := []meeting{
 		{Title: "Planning (forwarded)", Start: at(9), End: at(10), UID: "abc", Link: "https://meet.example/x"}, // same UID
-		{Title: "  lunch ", Start: at(12), End: at(13), UID: "p-lunch"},                                       // same title, new UID
-		{Title: "Lunch", Start: at(14), End: at(15), UID: "p-lunch-2"},                                        // same title, other time
-		{Title: "Office hours", Start: at(15), End: at(16), UID: "oh-copy"},                                   // matches only one of the two
+		{Title: "  lunch ", Start: at(12), End: at(13), UID: "p-lunch"},                                        // same title, new UID
+		{Title: "Lunch", Start: at(14), End: at(15), UID: "p-lunch-2"},                                         // same title, other time
+		{Title: "Office hours", Start: at(15), End: at(16), UID: "oh-copy"},                                    // matches only one of the two
 		{Title: "Dentist", Start: at(11), End: at(12), UID: "dentist"},
 	}
 	got := mergeFeeds([][]meeting{work, personal})
