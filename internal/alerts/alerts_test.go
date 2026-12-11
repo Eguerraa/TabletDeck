@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -178,5 +180,78 @@ func TestFailedDeliveryHidesTheWebhookToken(t *testing.T) {
 	err := e.do(req)
 	if err == nil || strings.Contains(err.Error(), "S3CR3T") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A restart remembers which alerts were firing: one that is still true isn't sent again, and
+// one that cleared while the hub was down sends "back to normal" (#63).
+func TestStateSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	sec, _ := integrations.OpenSecrets(dir)
+	cfg := &config.Alerts{
+		Destinations: []config.AlertDestination{{ID: "tab", Type: "tablet"}},
+		Rules: []config.AlertRule{
+			{ID: "hot", Name: "CPU hot", When: "local.cpu > 90", Resolved: true, Message: "hot"},
+			{ID: "full", Name: "Disk full", When: "local.disk > 90", Resolved: true, Message: "full"},
+		},
+	}
+	var mu sync.Mutex
+	var got []Event
+	tablet := func(ev Event) { mu.Lock(); got = append(got, ev); mu.Unlock() }
+	wait := func(n int) []Event {
+		t.Helper()
+		for i := 0; i < 100; i++ {
+			mu.Lock()
+			c := len(got)
+			mu.Unlock()
+			if c >= n {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond) // and nothing more after that
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]Event(nil), got...)
+	}
+
+	v := vars.New(nil)
+	v.SetAll("local", map[string]any{"cpu": 95.0, "disk": 95.0})
+	e := New(dir, v, sec, func() *config.Alerts { return cfg }, tablet)
+	e.Evaluate()
+	if ev := wait(2); len(ev) != 2 {
+		t.Fatalf("first run sent %d events, want 2", len(ev))
+	}
+
+	// Restart: the CPU is still hot, the disk was cleaned up meanwhile.
+	mu.Lock()
+	got = nil
+	mu.Unlock()
+	v2 := vars.New(nil)
+	v2.SetAll("local", map[string]any{"cpu": 95.0, "disk": 10.0})
+	e2 := New(dir, v2, sec, func() *config.Alerts { return cfg }, tablet)
+	if f := e2.Firing(); len(f) != 2 {
+		t.Fatalf("firing after restart: %v", f)
+	}
+	e2.Evaluate()
+	ev := wait(1)
+	if len(ev) != 1 || ev[0].Rule != "full" || ev[0].State != "resolved" {
+		t.Fatalf("after restart: %+v", ev)
+	}
+	if f := e2.Firing(); len(f) != 1 || f[0] != "hot" {
+		t.Errorf("still firing: %v", f)
+	}
+}
+
+// A damaged state file is ignored rather than stopping the hub.
+func TestBadStateFileIgnored(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "alerts-state.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sec, _ := integrations.OpenSecrets(dir)
+	e := New(dir, vars.New(nil), sec, func() *config.Alerts { return nil }, func(Event) {})
+	if f := e.Firing(); len(f) != 0 {
+		t.Fatalf("firing: %v", f)
 	}
 }

@@ -2,6 +2,11 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Alerts
+- Restarting the hub no longer sends every alert that is still true a second time. The hub now remembers which alerts are firing, and when each was last sent, in `alerts-state.json` in its data folder. An alert that cleared while the hub was off sends its "back to normal" message after the restart. (#63)
+
 ## 2026.12.5
 
 ### Security
