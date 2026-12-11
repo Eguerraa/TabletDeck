@@ -2,7 +2,14 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
-## Unreleased
+## 2026.12.3
+
+### Security
+- A tablet could ask the hub to open an app by any name that started like a mail or chat app, and a Windows agent would run a name with a path in it as a program. The hub now opens only an app it listed itself in that computer's unread row, exactly as listed. (GHSA-pmm9-6vfm-x7c9)
+- Errors no longer quote secret links. When a calendar feed, webhook or ntfy alert failed, Go's error repeated the whole address, so a private calendar link could show on the tablet or in the admin page, and webhook tokens went into the log and the alert history. Addresses in errors now keep only the server name. (GHSA-xmfw-j8w4-rc89)
+- Anyone on the network could cancel a pairing offer with five wrong PINs, or have a web page in someone's browser do it. Now only wrong PINs count, per address (5 each; 30 in all end the PIN), the QR code keeps working whatever happens to the PIN, requests with no PIN don't count, and pairing only accepts JSON. (GHSA-69f9-4fpv-7jfv)
+- The admin page needs an admin token as well as being on the hub's computer. Other programs and users on that computer, and the tablet browser (which runs there), could otherwise change the configuration, for example turn on shell actions. The TabletDeck app opens the page with the token; from a source checkout, `tabletdeck admin` prints a link with it (`--open` opens it). Update the app and the hub together. (GHSA-h2gm-jxq9-8c99, GHSA-485j-p92j-w2rj)
+- docs/security.md now says plainly that `allowMirror` lets the tablet see and control that computer's screen.
 
 ### Dashboard
 - The music card no longer empties for a moment between songs. During an Apple Music AutoMix or a Spotify crossfade the player briefly reports no track, and a read of the computer's players can stall; the card now keeps the last track for up to 10 s in the first case and 30 s in the second. Pausing still shows at once.
@@ -18,9 +25,6 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - A value hovering around an alert's limit sends one alert and one "Back to normal", not a "Back to normal" every few seconds while the cooldown holds the next alert back. (#61)
 - A variable that's missing for a moment, for example while an integration restarts after you save its settings, no longer counts as "Back to normal". If it stays missing (the integration was removed, the computer is offline), the alert ends after its delay plus 2 minutes instead of firing forever. (#62)
 
-### Windows app
-- The tray icon comes back after Windows Explorer restarts. (#7)
-
 ### Releases
 - A release stops instead of publishing without notes when CHANGELOG.md has no section for its version, and the version reaches the build scripts through the environment. (#82)
 
@@ -28,6 +32,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - Troubleshooting covers Windows (logs, SmartScreen, WebView2, private networks, the tray icon) and a computer that keeps connecting and disconnecting because two agents share one identity. (#88)
 - The roadmap shows the Windows agent, hub and installer as done. (#87)
 - An agent set up with `install.ps1` writes its log to `%APPDATA%\tabletdeck\agent.log`; before, the log went nowhere. Run `install.ps1` again to add it. (#88)
+- The "What works where" table and the install pages match what Windows does now. (#85)
+- The Mac uninstall steps also remove the agent. (#86)
+- The Windows install steps no longer repeat step 4. (#89)
 
 ### Hub
 - When an agent reconnects, the old connection closing no longer clears the new one's values or marks it offline, so button states don't flicker and alerts on `online` don't fire. (#22)
@@ -45,11 +52,6 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - Mac agent mode: an agent removed in the hub, or not enrolled, stops instead of restarting every 10 s, and agent.log starts over once it passes 10 MB when the agent starts. (#39)
 - The Mac app says it needs macOS 14, which its helpers do; on an older system the calendar error now says why. (#44)
 
-### Docs
-- The "What works where" table and the install pages match what Windows does now. (#85)
-- The Mac uninstall steps also remove the agent. (#86)
-- The Windows install steps no longer repeat step 4. (#89)
-
 ### Development
 - Pull requests and pushes to main run checks on Linux, Windows and macOS: `gofmt`, `go vet` and the tests (with the race detector on Linux). A release is published only when they pass. (#78)
 
@@ -61,6 +63,7 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - The music card starts one helper process per poll: a track's cover is tried at most five times, at least 2 s apart. (#10)
 - Calendar links with named time zones (TZID=Europe/Berlin and the like) work on a Windows hub: the program now carries its own time-zone data, since Windows has none unless Go is installed.
 - A refused connection is recognised in Windows' wording too, so a closed VLC shows as closed and integration errors stay short.
+- The tray icon comes back after Windows Explorer restarts. (#7)
 
 ## 2026.12.2
 
