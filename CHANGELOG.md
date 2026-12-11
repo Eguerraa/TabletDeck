@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Up/down checks
+- A check that is down now says why in `<name>.error`, for example `connection refused`, `timed out`, `unknown host name` or `HTTP 503`, so a button or an alert can show it. It's empty while the check is up. An address with no port that isn't a web address now says so instead of failing quietly. (#68)
+- Two targets whose names become the same variable, such as "My NAS" and "my-nas", overwrote each other's values. Saving them is now refused with a message naming both. A hub.json edited by hand still runs the first of the two and shows the problem under Integrations. (#68)
+
 ## 2026.12.5
 
 ### Security

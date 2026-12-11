@@ -138,6 +138,12 @@ func (h *Hub) configRoutes(mux *http.ServeMux) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
+		for _, in := range next.Integrations {
+			if err := integrations.CheckSettings(in.Type, in.Settings); err != nil {
+				writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("integration %q: %v", in.ID, err)})
+				return
+			}
+		}
 		// Loopback is always allowed, so a strict network list can't lock the admin app out.
 		if _, err := policyFor(next); err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
