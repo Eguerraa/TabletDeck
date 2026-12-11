@@ -5,7 +5,7 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ## Unreleased
 
 ### Integrations
-- After a failed update an integration now tries again after 10 seconds, then 30 seconds, then a minute, waiting longer each time up to its normal interval. Before, it waited the whole interval, so a hub that started before the network was up showed no weather for 15 minutes. This covers the calendar and Proxmox too. (#67)
+- After a failed update an integration now tries again after 10 seconds, then 30 seconds, then a minute, waiting longer each time up to its normal interval. Before, it waited the whole interval, so a hub that started before the network was up showed no weather for 15 minutes. This covers the calendar and Proxmox too. A refused request, such as a wrong token or a rate limit, still waits the whole interval. (#67)
 
 ## 2026.12.5
 

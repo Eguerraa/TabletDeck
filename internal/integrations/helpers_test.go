@@ -3,6 +3,7 @@ package integrations
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -80,4 +81,21 @@ func TestPollerRetriesSoonAfterAnError(t *testing.T) {
 	mu.Unlock()
 	cancel()
 	<-done
+}
+
+// A 4xx answer (bad token, rate limit) isn't retried quickly; other failures are.
+func TestRefusedByServer(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&httpError{Code: 401}, true},
+		{fmt.Errorf("weather: %w", &httpError{Code: 429}), true},
+		{&httpError{Code: 503}, false},
+		{errors.New("timed out"), false},
+	} {
+		if got := refusedByServer(c.err); got != c.want {
+			t.Errorf("%v: %v, want %v", c.err, got, c.want)
+		}
+	}
 }

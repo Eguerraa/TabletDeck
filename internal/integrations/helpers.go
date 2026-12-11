@@ -60,6 +60,13 @@ func (r *retrier) next(failed bool, every time.Duration) <-chan time.Time {
 	return r.t.C
 }
 
+// refusedByServer reports a 4xx answer (a wrong token, a rate limit): asking again in a few
+// seconds won't help and may make a rate limit worse, so it waits for the regular interval.
+func refusedByServer(err error) bool {
+	c := statusCode(err)
+	return c >= 400 && c < 500
+}
+
 // retryDelay is the wait after the n+1th failure in a row, or 0 when the regular interval
 // comes first anyway.
 func retryDelay(n int, every time.Duration) time.Duration {
@@ -100,7 +107,7 @@ func (p *poller) loop(ctx context.Context, env *Env, every time.Duration, fetch 
 			env.SetVars(v)
 		}
 		env.SetError(err)
-		again := retry.next(err != nil, every)
+		again := retry.next(err != nil && !refusedByServer(err), every)
 		select {
 		case <-ctx.Done():
 			return nil
