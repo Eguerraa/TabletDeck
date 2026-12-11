@@ -32,9 +32,64 @@ func (p *poller) Kick() {
 	}
 }
 
+// retryDelays are the waits after the first, second and third failed poll in a row; later ones
+// double the last. A hub that starts before the network is up gets its data within seconds
+// instead of after a whole interval (#67). A var so tests can shorten it.
+var retryDelays = []time.Duration{10 * time.Second, 30 * time.Second, 60 * time.Second}
+
+// retrier schedules quick retries after failures, never later than the regular interval.
+type retrier struct {
+	fails int
+	t     *time.Timer
+}
+
+// next returns a channel that fires when it's time to retry, or nil (never fires) after a
+// success or when the regular interval comes first anyway.
+func (r *retrier) next(failed bool, every time.Duration) <-chan time.Time {
+	r.stop()
+	if !failed {
+		r.fails = 0
+		return nil
+	}
+	d := retryDelay(r.fails, every)
+	r.fails++
+	if d == 0 {
+		return nil
+	}
+	r.t = time.NewTimer(d)
+	return r.t.C
+}
+
+// retryDelay is the wait after the n+1th failure in a row, or 0 when the regular interval
+// comes first anyway.
+func retryDelay(n int, every time.Duration) time.Duration {
+	var d time.Duration
+	if n < len(retryDelays) {
+		d = retryDelays[n]
+	} else {
+		d = retryDelays[len(retryDelays)-1]
+		for i := len(retryDelays); i <= n && d < every; i++ {
+			d *= 2
+		}
+	}
+	if d >= every {
+		return 0
+	}
+	return d
+}
+
+func (r *retrier) stop() {
+	if r.t != nil {
+		r.t.Stop()
+		r.t = nil
+	}
+}
+
 func (p *poller) loop(ctx context.Context, env *Env, every time.Duration, fetch func(context.Context) (map[string]any, error)) error {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	var retry retrier
+	defer retry.stop()
 	for {
 		v, err := fetch(ctx)
 		if ctx.Err() != nil {
@@ -45,10 +100,12 @@ func (p *poller) loop(ctx context.Context, env *Env, every time.Duration, fetch 
 			env.SetVars(v)
 		}
 		env.SetError(err)
+		again := retry.next(err != nil, every)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
+		case <-again:
 		case <-p.kick:
 			// Let the device apply the change before reading it back.
 			select {

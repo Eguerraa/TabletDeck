@@ -150,10 +150,14 @@ func (p *proxmox) Run(ctx context.Context, env *Env) error {
 	p.refresh = make(chan struct{}, 1)
 	p.mu.Unlock()
 
-	t := time.NewTicker(time.Duration(cfg.IntervalSec) * time.Second)
+	every := time.Duration(cfg.IntervalSec) * time.Second
+	t := time.NewTicker(every)
 	defer t.Stop()
+	var retry retrier
+	defer retry.stop()
 	for {
-		if err := p.poll(ctx, env); err != nil {
+		err := p.poll(ctx, env)
+		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -161,10 +165,12 @@ func (p *proxmox) Run(ctx context.Context, env *Env) error {
 		} else {
 			env.SetError(nil)
 		}
+		again := retry.next(err != nil, every)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
+		case <-again:
 		case <-p.refresh:
 		}
 	}
