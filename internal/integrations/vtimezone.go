@@ -72,7 +72,11 @@ func zoneFromRules(name string, parts []ics.Component) *time.Location {
 		if rr := base.GetProperty(ics.ComponentPropertyRrule); rr != nil {
 			// Time zones change once or twice a year: only yearly rules are expanded, and at
 			// most maxOnsets times, so a feed can't make the hub compute millions of changes.
-			if opt, err := rrule.StrToROptionInLocation(rr.Value, time.UTC); err == nil && opt.Freq == rrule.YEARLY {
+			if opt, err := rrule.StrToROptionInLocation(rr.Value, time.UTC); err == nil && opt.Freq == rrule.YEARLY &&
+				// The time of day comes from DTSTART. BYHOUR and the like (which Outlook never
+				// writes) would make rrule-go build millions of candidates for one year.
+				len(opt.Byhour) == 0 && len(opt.Byminute) == 0 && len(opt.Bysecond) == 0 &&
+				len(opt.Byyearday) <= 4 && len(opt.Byweekno) <= 4 && len(opt.Bysetpos) <= 4 {
 				// Outlook starts its rules in 1601, and rrule-go stops after a few hundred
 				// years, so begin in 1970 (the earliest a TZif time needs), on a year the rule
 				// still falls on.
