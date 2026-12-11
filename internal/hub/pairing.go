@@ -116,6 +116,12 @@ func (e *enrollState) New() (string, time.Time) {
 	if e.codes == nil {
 		e.codes = map[string]time.Time{}
 	}
+	now := time.Now()
+	for c, exp := range e.codes { // codes nobody used (#30)
+		if now.After(exp) {
+			delete(e.codes, c)
+		}
+	}
 	b := make([]byte, 5)
 	rand.Read(b)
 	s := base32.StdEncoding.EncodeToString(b) // 8 chars
@@ -137,34 +143,56 @@ func (e *enrollState) Use(code string) bool {
 	return time.Now().Before(exp)
 }
 
-// failCounter blocks an IP after 20 failed auth/pairing attempts in 10 minutes.
+// failCounter blocks an address for failWindow after failLimit failed auth or pairing attempts
+// within failWindow of the first one. docs/troubleshooting.md describes this.
 type failCounter struct {
-	mu sync.Mutex
-	m  map[string]*failRec
+	mu    sync.Mutex
+	m     map[string]*failRec
+	swept time.Time
 }
 
+const (
+	failLimit  = 20
+	failWindow = 10 * time.Minute
+)
+
 type failRec struct {
-	n     int
-	since time.Time
+	n            int
+	since        time.Time // the first failure counted
+	blockedUntil time.Time
 }
 
 func (f *failCounter) note(ip string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	now := time.Now()
 	if f.m == nil {
 		f.m = map[string]*failRec{}
 	}
+	if now.Sub(f.swept) > time.Minute { // forget addresses that stopped failing (#30)
+		for k, r := range f.m {
+			if now.Sub(r.since) > failWindow && now.After(r.blockedUntil) {
+				delete(f.m, k)
+			}
+		}
+		f.swept = now
+	}
 	r := f.m[ip]
-	if r == nil || time.Since(r.since) > 10*time.Minute {
-		f.m[ip] = &failRec{n: 1, since: time.Now()}
-		return
+	if r == nil || (now.Sub(r.since) > failWindow && now.After(r.blockedUntil)) {
+		r = &failRec{since: now}
+		f.m[ip] = r
 	}
 	r.n++
+	if r.n >= failLimit && r.blockedUntil.IsZero() {
+		// Blocked for the full window from the failure that crossed the limit, not from the
+		// first one (#30).
+		r.blockedUntil = now.Add(failWindow)
+	}
 }
 
 func (f *failCounter) blocked(ip string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r := f.m[ip]
-	return r != nil && r.n >= 20 && time.Since(r.since) < 10*time.Minute
+	return r != nil && time.Now().Before(r.blockedUntil)
 }

@@ -59,7 +59,7 @@ type Hub struct {
 	pairing pairState
 	enroll  enrollState
 	fails   failCounter
-	icons   sync.Map // button id -> []byte; "unread:<machine>:<app>" -> data: URL
+	icons   sync.Map // button id -> PNG bytes
 
 	Vars         *vars.Store
 	Integrations *integrations.Manager
@@ -78,6 +78,8 @@ func New(cfg *config.Watcher, st *store.Store, guard *netguard.Guard, dataDir, f
 		machines: map[string]*Machine{},
 		surfaces: map[*surface]bool{},
 	}
+	h.home.covers = bgCache{timeout: 8 * time.Second, failFor: 5 * time.Minute, max: 16} // a few machines' covers
+	h.home.icons = bgCache{timeout: 5 * time.Second, failFor: 5 * time.Minute, max: 200}
 	h.machines[LocalID] = &Machine{Info: protocol.MachineInfo{ID: LocalID, Name: h.Local.Name(), OS: h.Local.Hello().OS, Online: true, Local: true}}
 	h.Vars = vars.New(h.recomputeStates)
 	if sec, err := integrations.OpenSecrets(dataDir); err == nil {
@@ -237,12 +239,15 @@ func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (j
 	if err != nil {
 		return nil, err
 	}
+	// 30 s unless the caller set its own deadline (the first calendar read waits on a
+	// permission prompt and asks for longer).
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+	}
 	if machineID == LocalID {
-		res, err := h.Local.Call(method, pb)
-		if err != nil || res == nil {
-			return nil, err
-		}
-		return json.Marshal(res)
+		return h.callLocal(ctx, method, pb)
 	}
 	h.mu.Lock()
 	m := h.machines[machineID]
@@ -265,13 +270,6 @@ func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (j
 	if !send(b) {
 		return nil, errors.New("that machine is not responding")
 	}
-	// 30 s unless the caller set its own deadline (the first calendar read waits on a
-	// permission prompt and asks for longer).
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, callTimeout)
-		defer cancel()
-	}
 	select {
 	case env := <-ch:
 		if env.Error != "" {
@@ -281,6 +279,32 @@ func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (j
 	case <-m.done:
 		// The connection closed: no answer will come, so say so now instead of after the timeout.
 		return nil, errors.New("that machine went offline")
+	case <-ctx.Done():
+		return nil, errors.New("the machine did not answer in time")
+	}
+}
+
+// callLocal runs a method on the hub's own agent. The platform code it calls takes no context,
+// so a cancelled or late call keeps running to its own timeout, but the caller stops waiting
+// for it as soon as ctx ends, the same as for a remote agent (#28).
+func (h *Hub) callLocal(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	type result struct {
+		res json.RawMessage
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := h.Local.Call(method, params)
+		if err != nil || res == nil {
+			done <- result{nil, err}
+			return
+		}
+		b, err := json.Marshal(res)
+		done <- result{b, err}
+	}()
+	select {
+	case r := <-done:
+		return r.res, r.err
 	case <-ctx.Done():
 		return nil, errors.New("the machine did not answer in time")
 	}

@@ -104,6 +104,12 @@ func (h *Hub) adminRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("DELETE /admin/api/agents/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		name := ""
+		for _, a := range h.Store.Agents() {
+			if a.ID == id {
+				name = a.Name
+			}
+		}
 		if !h.Store.RemoveAgent(id) {
 			http.NotFound(w, r)
 			return
@@ -114,6 +120,7 @@ func (h *Hub) adminRoutes(mux *http.ServeMux) {
 		}
 		delete(h.machines, id)
 		h.mu.Unlock()
+		h.forgetMachine(id, name)
 		h.broadcastMachines()
 		log.Printf("agent %s removed", id)
 		writeJSON(w, 200, map[string]bool{"ok": true})

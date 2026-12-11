@@ -76,6 +76,12 @@ func (h *Hub) handleAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		h.mu.Unlock()
 		if !current {
+			if !h.agentKnown(rec.ID) {
+				// The agent was removed. Its values may have been written after the removal
+				// cleared them, so clear them again now that nothing more comes in (#29).
+				h.forgetMachine(rec.ID, rec.Name)
+				return
+			}
 			// A newer connection from the same agent replaced this one: its values are live,
 			// so leave them alone (#22).
 			log.Printf("agent %q: old connection closed", rec.Name)
@@ -139,4 +145,28 @@ func (h *Hub) handleAgent(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// agentKnown reports whether an agent is still enrolled.
+func (h *Hub) agentKnown(id string) bool {
+	for _, a := range h.Store.Agents() {
+		if a.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// forgetMachine drops what the hub keeps about a removed agent: its variables (so its name
+// leaves the admin variable picker) and the Dashboard's cached answers and icons (#29).
+func (h *Hub) forgetMachine(id, name string) {
+	if name != "" {
+		h.Vars.RemovePrefix(varKey(name))
+	}
+	hs := &h.home
+	hs.mu.Lock()
+	delete(hs.now, id)
+	delete(hs.shown, id)
+	hs.mu.Unlock()
+	hs.icons.removePrefix(id + "\x00")
 }

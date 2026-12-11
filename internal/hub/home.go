@@ -31,15 +31,11 @@ type homeState struct {
 	macAt   time.Time
 	loading bool
 	links   map[string]string
-	arts    map[string]artEntry  // covers fetched from the music services, by URL
+	covers  bgCache              // covers fetched from the music services, by URL
+	icons   bgCache              // unread apps' icons, by machine and app
 	lookups map[string]lookup    // Music covers found on iTunes Search, by artist and title
 	now     map[string]*nowEntry // each machine's last "now playing" answer, by machine id
 	shown   map[string][]string  // the unread apps last shown for each machine: the only ones a tablet may open
-}
-
-type artEntry struct {
-	data string
-	at   time.Time
 }
 
 // nowEntry is a machine's last answer to nowPlaying. The Dashboard asks the machine it shows
@@ -206,10 +202,10 @@ func (h *Hub) prefetchOthers(shown string) {
 			e.fetching = false
 			hs.mu.Unlock()
 			if err == nil {
-				// Fetch the cover too, so it's ready when the tablet switches to this machine.
+				// Start fetching the cover too, so it's ready when the tablet switches to this machine.
 				var np protocol.NowPlaying
 				if json.Unmarshal(res, &np) == nil && np.Art != "" && !strings.HasPrefix(np.Art, "data:") {
-					h.coverArt(ctx, np.Art)
+					h.coverArt(np.Art)
 				}
 			}
 		}(m.ID, e)
@@ -315,23 +311,27 @@ func mergeEvents(evs []protocol.CalEvent, from, to time.Time) []protocol.CalEven
 	return out
 }
 
-// coverArt fetches a cover through the hub (the tablet's page only loads images from the hub)
-// and returns it as a data: URL. Only Spotify, YouTube, SoundCloud, Bandcamp and Apple image hosts are fetched.
-func (h *Hub) coverArt(ctx context.Context, raw string) string {
+// coverArt returns a cover as a data: URL, fetched through the hub (the tablet's page only
+// loads images from the hub). It never waits: the first call starts the download and returns
+// "", and a later poll gets the picture. One download runs per URL, and a failed one isn't
+// tried again for a few minutes (#26). Only Spotify, YouTube, SoundCloud, Bandcamp and Apple
+// image hosts are fetched.
+func (h *Hub) coverArt(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || !(u.Host == "i.scdn.co" || strings.HasSuffix(u.Host, ".scdn.co") || strings.HasSuffix(u.Host, ".spotifycdn.com") || u.Host == "i.ytimg.com" || strings.HasSuffix(u.Host, ".googleusercontent.com") || strings.HasSuffix(u.Host, ".sndcdn.com") || strings.HasSuffix(u.Host, ".bcbits.com") || strings.HasSuffix(u.Host, ".mzstatic.com")) {
 		return ""
 	}
-	h.home.mu.Lock()
-	if a, ok := h.home.arts[raw]; ok {
-		h.home.mu.Unlock()
-		return a.data
+	return h.home.covers.get(raw, func(ctx context.Context) string { return fetchCover(ctx, raw) })
+}
+
+var coverClient = http.DefaultClient // a test points it at its own server
+
+func fetchCover(ctx context.Context, raw string) string {
+	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	if err != nil {
+		return ""
 	}
-	h.home.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", raw, nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := coverClient.Do(req)
 	if err != nil {
 		return ""
 	}
@@ -344,23 +344,7 @@ func (h *Hub) coverArt(ctx context.Context, raw string) string {
 	if err != nil || len(b) > 1<<20 {
 		return ""
 	}
-	d := "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(b)
-	h.home.mu.Lock()
-	if h.home.arts == nil {
-		h.home.arts = map[string]artEntry{}
-	}
-	if len(h.home.arts) >= 16 { // a few machines' covers; drop the oldest
-		oldest := ""
-		for k, a := range h.home.arts {
-			if oldest == "" || a.at.Before(h.home.arts[oldest].at) {
-				oldest = k
-			}
-		}
-		delete(h.home.arts, oldest)
-	}
-	h.home.arts[raw] = artEntry{data: d, at: time.Now()}
-	h.home.mu.Unlock()
-	return d
+	return "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(b)
 }
 
 func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []string, quick bool) protocol.Home {
@@ -395,7 +379,7 @@ func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []str
 		var np protocol.NowPlaying
 		if json.Unmarshal(res, &np) == nil {
 			out.Volume, np.Volume = np.Volume, nil
-			out.Unread = h.unread(ctx, machine, np.Badges, haveIcons)
+			out.Unread = h.unread(machine, np.Badges, haveIcons)
 			h.rememberShown(machine, out.Unread)
 			np.Badges = nil
 		}
@@ -412,7 +396,7 @@ func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []str
 					if strings.HasPrefix(np.Art, "data:image/jpeg;base64,") && len(np.Art) < 1<<20 {
 						out.ArtKey, out.ArtData = key, np.Art
 					}
-				} else if d := h.coverArt(ctx, np.Art); d != "" {
+				} else if d := h.coverArt(np.Art); d != "" {
 					out.ArtKey, out.ArtData = key, d
 				}
 				out.ArtLive = out.ArtKey != "" && np.Live
@@ -546,8 +530,8 @@ func isUnreadApp(name string) bool {
 }
 
 // unread turns the agent's Dock badges into the Dashboard's list, in a stable order, with each
-// app's icon attached the first time (the tablet keeps it).
-func (h *Hub) unread(ctx context.Context, machine string, badges map[string]string, have []string) []protocol.Unread {
+// app's icon attached once the hub has it (the tablet keeps it).
+func (h *Hub) unread(machine string, badges map[string]string, have []string) []protocol.Unread {
 	var out []protocol.Unread
 	for app, count := range badges {
 		if count = strings.TrimSpace(count); count == "" || !isUnreadApp(app) {
@@ -555,7 +539,7 @@ func (h *Hub) unread(ctx context.Context, machine string, badges map[string]stri
 		}
 		u := protocol.Unread{App: app, Count: count}
 		if !slices.Contains(have, app) {
-			u.Icon = h.appIconURL(ctx, machine, app)
+			u.Icon = h.appIconURL(machine, app)
 		}
 		out = append(out, u)
 	}
@@ -563,25 +547,20 @@ func (h *Hub) unread(ctx context.Context, machine string, badges map[string]stri
 	return out
 }
 
-// appIconURL is an app's icon as a data: URL, from the machine that runs it, cached.
-func (h *Hub) appIconURL(ctx context.Context, machine, app string) string {
-	key := "unread:" + machine + ":" + app
-	if v, ok := h.icons.Load(key); ok {
-		return v.(string)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	raw, err := h.Call(ctx, machine, protocol.MethodIcon, protocol.IconParams{App: app})
-	if err != nil {
-		return ""
-	}
-	var png []byte
-	if json.Unmarshal(raw, &png) != nil || len(png) == 0 || len(png) > 512<<10 {
-		return ""
-	}
-	d := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-	h.icons.Store(key, d)
-	return d
+// appIconURL is an app's icon as a data: URL, from the machine that runs it. Like coverArt it
+// never waits: the icon is read in the background and comes with a later poll (#26).
+func (h *Hub) appIconURL(machine, app string) string {
+	return h.home.icons.get(machine+"\x00"+app, func(ctx context.Context) string {
+		raw, err := h.Call(ctx, machine, protocol.MethodIcon, protocol.IconParams{App: app})
+		if err != nil {
+			return ""
+		}
+		var png []byte
+		if json.Unmarshal(raw, &png) != nil || len(png) == 0 || len(png) > 512<<10 {
+			return ""
+		}
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	})
 }
 
 // rememberShown keeps the names of the unread apps a machine's Dashboard just listed.
