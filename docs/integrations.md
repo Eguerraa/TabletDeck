@@ -8,7 +8,7 @@ Passwords, tokens and private links are kept in `secrets.json` (readable only by
 
 | Integration | What it does |
 |---|---|
-| Up/down checks | Checks websites (HTTP/HTTPS) and devices (TCP port) on a timer. |
+| Up/down checks | Checks websites (HTTP/HTTPS) and devices (TCP port) on a timer. `<name>.error` says why one is down. |
 | Wake-on-LAN | Wakes sleeping computers on the same network. |
 | Home Assistant | Entity states as values; toggle, turn on/off or call any service. Through Home Assistant you also reach Hue, Sonos, Chromecast and the rest. |
 | MQTT | Reads topics (Zigbee2MQTT, Tasmota, ESPHome, Frigate) and publishes messages from buttons. |
