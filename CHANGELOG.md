@@ -5,6 +5,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ## Unreleased
 
 ### Calendar
+- Extra dates added to a meeting series (RDATE) now show up. They were left out, and so was every date after the first of a meeting set up only with a list of dates.
+- When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
+- Deleted meetings in a series no longer come back when the feed lists a deleted date in a form the hub couldn't read. One such date used to bring back every deleted meeting in that series.
 - A meeting that is in two of your calendars, such as an invite in both the work and the personal one, now counts once in the meetings left today and shows once. It's taken as the same meeting when it starts at the same time and has the same invite ID or the same title. If only one copy has the video link, the link is kept. (#66)
 
 ## 2026.12.5
