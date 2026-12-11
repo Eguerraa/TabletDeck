@@ -14,6 +14,16 @@ LOG="$DATA/hub.log"
 case "${1:-}" in
   install)
     export PATH="/opt/homebrew/bin:/usr/local/go/bin:$PATH"
+    if ! command -v go >/dev/null 2>&1; then
+      echo "Building from source needs Go, and it isn't installed. Install it from https://go.dev/dl/ (or: brew install go) and run this again." >&2
+      echo "To skip building, download the ready-made Mac app (TabletDeck-<version>-macos.dmg) from https://github.com/Eguerraa/TabletDeck/releases instead." >&2
+      exit 1
+    fi
+    if ! xcode-select -p >/dev/null 2>&1; then
+      echo "Building from source needs the Xcode command line tools. Run: xcode-select --install, then run this again." >&2
+      echo "Or download the ready-made Mac app from https://github.com/Eguerraa/TabletDeck/releases instead." >&2
+      exit 1
+    fi
     # The embedded Info.plist holds the reasons macOS shows when asking for Calendar and Automation access.
     (cd "$DIR" && go build -ldflags "-linkmode=external -extldflags '-Wl,-sectcreate,__TEXT,__info_plist,$DIR/scripts/hub-Info.plist'" -o "$BIN" ./cmd/tabletdeck)
     "$DIR/scripts/sign.sh" "$BIN" local.tabletdeck.hub
