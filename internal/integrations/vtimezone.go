@@ -38,6 +38,9 @@ type zoneChange struct {
 // Transitions are computed up to this year. TZif version 1 holds 32-bit times, which end in 2038.
 const zoneLastYear = 2037
 
+// maxOnsets caps the changes taken from one STANDARD or DAYLIGHT rule (1970-2037 is 68).
+const maxOnsets = 100
+
 func zoneFromRules(name string, parts []ics.Component) *time.Location {
 	var changes []zoneChange
 	first := 0
@@ -59,23 +62,40 @@ func zoneFromRules(name string, parts []ics.Component) *time.Location {
 		if !ok1 || !ok2 || ds == nil {
 			continue
 		}
-		// DTSTART is a wall-clock time in the offset that applied before the change.
-		start, err := time.ParseInLocation("20060102T150405", strings.TrimSuffix(ds.Value, "Z"), time.UTC)
+		// DTSTART is a wall-clock time in the offset that applied before the change (RFC 5545
+		// doesn't allow UTC here; such a value is skipped rather than misread).
+		start, err := time.ParseInLocation("20060102T150405", ds.Value, time.UTC)
 		if err != nil {
 			continue
 		}
 		onsets := []time.Time{start}
 		if rr := base.GetProperty(ics.ComponentPropertyRrule); rr != nil {
-			if opt, err := rrule.StrToROptionInLocation(rr.Value, time.UTC); err == nil {
+			// Time zones change once or twice a year: only yearly rules are expanded, and at
+			// most maxOnsets times, so a feed can't make the hub compute millions of changes.
+			if opt, err := rrule.StrToROptionInLocation(rr.Value, time.UTC); err == nil && opt.Freq == rrule.YEARLY {
 				// Outlook starts its rules in 1601, and rrule-go stops after a few hundred
-				// years, so begin the yearly rules in 1970 (the earliest a TZif time needs).
+				// years, so begin in 1970 (the earliest a TZif time needs), on a year the rule
+				// still falls on.
 				opt.Dtstart = start
 				if start.Year() < 1970 {
-					opt.Dtstart = start.AddDate(1970-start.Year(), 0, 0)
+					step := max(opt.Interval, 1)
+					years := (1970 - start.Year() + step - 1) / step * step
+					opt.Dtstart = start.AddDate(years, 0, 0)
 				}
 				if rule, err := rrule.NewRRule(*opt); err == nil {
-					onsets = rule.Between(opt.Dtstart, time.Date(zoneLastYear, 12, 31, 0, 0, 0, 0, time.UTC), true)
+					onsets = onsets[:0]
+					next := rule.Iterator()
+					end := time.Date(zoneLastYear, 12, 31, 0, 0, 0, 0, time.UTC)
+					for len(onsets) < maxOnsets {
+						t, ok := next()
+						if !ok || t.After(end) {
+							break
+						}
+						onsets = append(onsets, t)
+					}
 				}
+			} else {
+				continue
 			}
 		}
 		for _, p := range base.Properties {
@@ -83,7 +103,10 @@ func zoneFromRules(name string, parts []ics.Component) *time.Location {
 				continue
 			}
 			for _, v := range strings.Split(p.Value, ",") {
-				if t, err := time.ParseInLocation("20060102T150405", strings.TrimSuffix(strings.TrimSpace(v), "Z"), time.UTC); err == nil {
+				if len(onsets) >= 2*maxOnsets {
+					break
+				}
+				if t, err := time.ParseInLocation("20060102T150405", strings.TrimSpace(v), time.UTC); err == nil {
 					onsets = append(onsets, t)
 				}
 			}
@@ -100,6 +123,11 @@ func zoneFromRules(name string, parts []ics.Component) *time.Location {
 		return nil
 	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].at < changes[j].at })
+	// TZif v1 can't hold changes before 1901: the latest of those sets the starting offset.
+	for len(changes) > 0 && changes[0].at < -1<<31 {
+		first = changes[0].offset
+		changes = changes[1:]
+	}
 	loc, err := time.LoadLocationFromTZData(name, tzif(first, changes))
 	if err != nil {
 		return nil

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -153,6 +154,9 @@ func fetchMeetings(ctx context.Context, url string, from, to time.Time) ([]meeti
 	return parseMeetings(io.LimitReader(resp.Body, 20<<20), from, to)
 }
 
+// unknownZones are the time zones already reported in the log as unknown.
+var unknownZones sync.Map
+
 // parseMeetings expands an ICS feed into meetings that overlap [from, to].
 // It handles time zones (including Windows names from Outlook), RRULE, EXDATE,
 // moved single occurrences (RECURRENCE-ID) and skips all-day and cancelled events.
@@ -170,6 +174,9 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 			return loc
 		}
 		// A zone nobody can name: this computer's time is closer than dropping the event.
+		if _, seen := unknownZones.LoadOrStore(tzid, true); !seen {
+			log.Printf("calendar: unknown time zone %q, using this computer's time for its events", tzid)
+		}
 		return time.Local
 	}))
 	if err != nil {

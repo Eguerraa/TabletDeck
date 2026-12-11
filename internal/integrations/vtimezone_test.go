@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	ics "github.com/arran4/golang-ical"
 )
 
 // Outlook writes zones it can't name as "Customized Time Zone" with its own rules (#64).
@@ -53,5 +55,60 @@ func TestCustomTimeZone(t *testing.T) {
 	// 03-08 is excluded (EXDATE), 03-15 is replaced by the moved one.
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+func zoneOf(t *testing.T, vtz string) *time.Location {
+	t.Helper()
+	cal, err := ics.ParseCalendar(strings.NewReader("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + vtz + "END:VCALENDAR\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range feedZones(cal) {
+		return l
+	}
+	t.Fatal("no zone built")
+	return nil
+}
+
+func offsetAt(l *time.Location, y int, m time.Month, d int) int {
+	_, off := time.Date(y, m, d, 12, 0, 0, 0, time.UTC).In(l).Zone()
+	return off / 3600
+}
+
+// Southern hemisphere: daylight time spans the new year.
+func TestSouthernZone(t *testing.T) {
+	l := zoneOf(t, "BEGIN:VTIMEZONE\r\nTZID:Custom Sydney\r\n"+
+		"BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1100\r\nTZOFFSETTO:+1000\r\nRRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n"+
+		"BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100\r\nRRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\n"+
+		"END:VTIMEZONE\r\n")
+	if got := offsetAt(l, 2027, time.January, 15); got != 11 {
+		t.Errorf("January: +%d, want +11", got)
+	}
+	if got := offsetAt(l, 2027, time.July, 15); got != 10 {
+		t.Errorf("July: +%d, want +10", got)
+	}
+}
+
+// A fixed zone written as one STANDARD from 1601 whose TZOFFSETFROM differs from TZOFFSETTO.
+func TestFixedZoneFrom1601(t *testing.T) {
+	l := zoneOf(t, "BEGIN:VTIMEZONE\r\nTZID:Fixed\r\n"+
+		"BEGIN:STANDARD\r\nDTSTART:16010101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0300\r\nEND:STANDARD\r\n"+
+		"END:VTIMEZONE\r\n")
+	if got := offsetAt(l, 2026, time.June, 1); got != 3 {
+		t.Errorf("+%d, want +3", got)
+	}
+}
+
+// A feed can't make the hub expand a rule into millions of changes.
+func TestZoneRuleIsBounded(t *testing.T) {
+	cal, _ := ics.ParseCalendar(strings.NewReader("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:Busy\r\n" +
+		"BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0100\r\nRRULE:FREQ=SECONDLY\r\nEND:STANDARD\r\n" +
+		"BEGIN:DAYLIGHT\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0000\r\nRRULE:FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYMONTHDAY=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28\r\nEND:DAYLIGHT\r\n" +
+		"END:VTIMEZONE\r\nEND:VCALENDAR\r\n"))
+	start := time.Now()
+	feedZones(cal)
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("took %v", d)
 	}
 }
