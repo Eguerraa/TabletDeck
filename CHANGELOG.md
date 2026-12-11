@@ -4,6 +4,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Install
+- Every download now comes with a build attestation, so `gh attestation verify <file> --repo Eguerraa/TabletDeck` can show it was built by this repository's release workflow and not swapped afterwards. [Installing a release](docs/install.md#checking-a-download) has the details. Before publishing, the release workflow also runs the hub and agent it built and checks the others are built for the right processors, and builds with fixed versions of its tools. (#79, #80, #81)
+
 ### Calendar
 - Extra dates added to a meeting series (RDATE) now show up. They were left out, and so was every date after the first of a meeting set up only with a list of dates.
 - When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
@@ -11,6 +14,10 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ### Integrations
 - After a failed update an integration now tries again after 10 seconds, then 30 seconds, then a minute, waiting longer each time up to its normal interval. Before, it waited the whole interval, so a hub that started before the network was up showed no weather for 15 minutes. This covers the calendar and Proxmox too. A refused request, such as a wrong token or a rate limit, still waits the whole interval. (#67)
+
+### Up/down checks
+- A check that is down now says why in `<name>.error`, for example `connection refused`, `timed out`, `unknown host name` or `HTTP 503`, so a button or an alert can show it. It's empty while the check is up. An address with no port that isn't a web address now says so instead of failing quietly. (#68)
+- Two targets whose names become the same variable, such as "My NAS" and "my-nas", overwrote each other's values. Saving them is now refused with a message naming both. A hub.json edited by hand still runs the first of the two and shows the problem under Integrations, and the admin page won't save other changes until the names are fixed. (#68)
 
 ## 2026.12.5
 

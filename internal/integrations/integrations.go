@@ -51,6 +51,9 @@ type Spec struct {
 	Actions     []ActionSpec       `json:"actions"`
 	Variables   []string           `json:"variables"` // documentation: "<item>.up", ...
 	New         func() Integration `json:"-"`
+	// Check, if set, rejects settings that would misbehave once running, such as two items
+	// that would publish the same variables. The admin page shows the error when saving.
+	Check func(settings json.RawMessage) error `json:"-"`
 }
 
 // Env is what an integration gets from the hub.
@@ -94,6 +97,16 @@ func Catalog() []Spec {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// CheckSettings runs the Check of an integration type on its settings. Unknown types and
+// types without a Check pass.
+func CheckSettings(typ string, settings json.RawMessage) error {
+	s, ok := lookup(typ)
+	if !ok || s.Check == nil {
+		return nil
+	}
+	return s.Check(settings)
 }
 
 func lookup(t string) (Spec, bool) {

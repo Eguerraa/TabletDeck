@@ -220,7 +220,8 @@ func shortNetErr(err error) error {
 		return errors.New("unknown host name")
 	case strings.Contains(s, "Client.Timeout") || strings.Contains(s, "i/o timeout") || strings.Contains(s, "deadline exceeded"):
 		return errors.New("timed out")
-	case strings.Contains(s, "no route to host") || strings.Contains(s, "host is down"):
+	case strings.Contains(s, "no route to host") || strings.Contains(s, "host is down") ||
+		strings.Contains(s, "unreachable host") || strings.Contains(s, "unreachable network"): // Windows wording
 		return errors.New("no route to host")
 	}
 	return err

@@ -2,7 +2,10 @@
 # Versions are YEAR.MONTH.N: tag v2026.12.1, then v2026.12.2, v2027.1.1 and so on.
 #   git tag v2026.12.1 && git push origin v2026.12.1
 # The files are not signed with an Apple or Microsoft certificate; docs/install.md explains
-# how to open them, and docs/building.md how to build them yourself instead.
+# how to open them, and docs/building.md how to build them yourself instead. Each file gets a
+# GitHub build attestation, which `gh attestation verify` checks (docs/install.md).
+# Runner images, Inno Setup and actions are pinned (actions by commit, kept current by Dependabot),
+# so a release builds with the same tools until someone changes them here.
 name: Release
 
 on:
@@ -28,26 +31,38 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - name: Version
         run: echo "VERSION=${RAW_VERSION#v}" >> "$GITHUB_ENV"
       - name: Build TabletDeck.app (Apple silicon and Intel)
         run: scripts/build-mac-app.sh --release
+      - name: Check the app's programs (both architectures, and the hub runs)
+        run: |
+          for f in dist/TabletDeck.app/Contents/MacOS/*; do
+            archs="$(lipo -archs "$f")"
+            echo "$f: $archs"
+            for a in arm64 x86_64; do
+              case " $archs " in *" $a "*) ;; *) echo "::error::$f has no $a slice"; exit 1 ;; esac
+            done
+          done
+          out="$(dist/TabletDeck.app/Contents/MacOS/tabletdeck-hub version)"
+          echo "$out"
+          [ "$out" = "tabletdeck $VERSION" ] || { echo "::error::expected 'tabletdeck $VERSION'"; exit 1; }
       - name: Disk image
         run: scripts/build-mac-dmg.sh "TabletDeck-$VERSION-macos.dmg"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: macos, path: 'TabletDeck-*-macos.dmg' }
 
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2025-vs2026
     defaults: { run: { shell: pwsh } }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - name: Version
         run: |
@@ -61,6 +76,11 @@ jobs:
       - name: Build the music, volume and icon helper
         shell: cmd
         run: helpers\system-windows\build.cmd && copy helpers\system-windows\tabletdeck-system.exe out\
+      - name: Check the agent runs
+        run: |
+          $out = & out/tabletdeck.exe version
+          $out
+          if ($LASTEXITCODE -ne 0 -or $out -ne "tabletdeck $env:VERSION") { Write-Output "::error::expected 'tabletdeck $env:VERSION'"; exit 1 }
       - name: Zip the agent
         run: |
           Copy-Item scripts/windows/install.ps1, scripts/windows/uninstall.ps1, LICENSE out/
@@ -74,14 +94,34 @@ jobs:
           $env:CGO_ENABLED = '0'
           go build -trimpath -ldflags "-s -w -H windowsgui" -o out/app/TabletDeck.exe ./cmd/tabletdeck-admin
           Copy-Item out/tabletdeck-mirror.exe, out/tabletdeck-system.exe, LICENSE out/app/
+          $out = & out/app/tabletdeck-hub.exe version
+          $out
+          if ($LASTEXITCODE -ne 0 -or $out -ne "tabletdeck $env:VERSION") { Write-Output "::error::expected 'tabletdeck $env:VERSION'"; exit 1 }
+      - name: Install Inno Setup
+        # A fixed version, checked against its SHA-256, in a folder of its own: not whatever the
+        # runner image or Chocolatey has.
+        env:
+          INNO_VERSION: '6.7.4'
+          INNO_SHA256: 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
+        run: |
+          $tag = 'is-' + ($env:INNO_VERSION -replace '\.', '_')
+          $exe = "$env:RUNNER_TEMP\innosetup-$env:INNO_VERSION.exe"
+          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_VERSION.exe" -OutFile $exe
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          if ($hash -ne $env:INNO_SHA256) { Write-Output "::error::Inno Setup download has SHA-256 $hash"; exit 1 }
+          $dir = "$env:RUNNER_TEMP\innosetup"
+          $p = Start-Process -Wait -PassThru -FilePath $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$dir"
+          if ($p.ExitCode -ne 0) { Write-Output "::error::the Inno Setup installer exited with $($p.ExitCode)"; exit 1 }
+          $iscc = "$dir\ISCC.exe"
+          $v = (Get-Item $iscc).VersionInfo.ProductVersion
+          if (-not $v.StartsWith($env:INNO_VERSION)) { Write-Output "::error::ISCC.exe is version $v"; exit 1 }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
       - name: Build the installer
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          & $iscc /Q "/DVersion=$env:VERSION" "/DSource=..\..\out\app" packaging\windows\TabletDeck.iss
+          & $env:ISCC /Q "/DVersion=$env:VERSION" "/DSource=..\..\out\app" packaging\windows\TabletDeck.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Move-Item "out/TabletDeck-$env:VERSION-windows-setup.exe" .
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: |
@@ -89,10 +129,10 @@ jobs:
             TabletDeck-*-windows-setup.exe
 
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - name: Build and pack
         run: |
@@ -103,18 +143,29 @@ jobs:
             cp scripts/linux/*.service LICENSE "$d/"
             tar czf "$d.tar.gz" "$d"
           done
-      - uses: actions/upload-artifact@v7
+      - name: Check the binaries (amd64 runs, arm64 is an arm64 program)
+        run: |
+          VERSION="${RAW_VERSION#v}"
+          out="$(tabletdeck-$VERSION-linux-amd64/tabletdeck version)"
+          echo "$out"
+          [ "$out" = "tabletdeck $VERSION" ] || { echo "::error::expected 'tabletdeck $VERSION'"; exit 1; }
+          info="$(file -b tabletdeck-$VERSION-linux-arm64/tabletdeck)"
+          echo "$info"
+          case "$info" in *ELF*ARM\ aarch64*) ;; *) echo "::error::the arm64 binary isn't an arm64 program"; exit 1 ;; esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: linux, path: 'tabletdeck-*-linux-*.tar.gz' }
 
   publish:
     if: github.event_name == 'push'
     needs: [checks, macos, windows, linux]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
+      id-token: write      # to sign the build attestations
+      attestations: write  # to store them
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: files, merge-multiple: true }
       - name: Release notes
         run: |
@@ -137,10 +188,13 @@ jobs:
           | `TabletDeck-…-windows-x64.zip` | The agent for a Windows 10/11 PC, with `install.ps1` |
           | `tabletdeck-…-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz` | The hub or agent for Linux |
 
-          These files aren't signed with an Apple or Microsoft certificate, so macOS and Windows warn before opening them the first time. [docs/install.md](https://github.com/${{ github.repository }}/blob/main/docs/install.md) explains each step, and [docs/building.md](https://github.com/${{ github.repository }}/blob/main/docs/building.md) how to build them yourself. Check a download against `SHA256SUMS.txt`.
+          These files aren't signed with an Apple or Microsoft certificate, so macOS and Windows warn before opening them the first time. [docs/install.md](https://github.com/${{ github.repository }}/blob/main/docs/install.md) explains each step, and [docs/building.md](https://github.com/${{ github.repository }}/blob/main/docs/building.md) how to build them yourself. Check a download against `SHA256SUMS.txt`, or check that it was built here with `gh attestation verify <file> --repo ${{ github.repository }}`.
           MD
       - name: Checksums
         run: cd files && sha256sum * > SHA256SUMS.txt
+      - name: Attest the files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: 'files/*' }
       - name: Publish
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh release create "$GITHUB_REF_NAME" files/* --title "TabletDeck ${GITHUB_REF_NAME#v}" --notes-file notes.md
