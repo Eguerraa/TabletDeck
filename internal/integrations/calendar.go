@@ -92,11 +92,14 @@ func (c *calendar) Run(ctx context.Context, env *Env) error {
 	c.env, c.machine = env, cfg.Machine
 	c.mu.Unlock()
 
-	reload := time.NewTicker(time.Duration(cfg.RefreshMin) * time.Minute)
+	every := time.Duration(cfg.RefreshMin) * time.Minute
+	reload := time.NewTicker(every)
 	tick := time.NewTicker(20 * time.Second)
 	defer reload.Stop()
 	defer tick.Stop()
-	load := func() {
+	var retry retrier
+	defer retry.stop()
+	load := func() <-chan time.Time {
 		var feeds [][]meeting
 		var errs []string
 		now := time.Now()
@@ -119,15 +122,19 @@ func (c *calendar) Run(ctx context.Context, env *Env) error {
 		} else {
 			env.SetError(nil)
 		}
+		return retry.next(len(errs) > 0, every)
 	}
-	load()
+	again := load()
 	c.publish(time.Now())
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-reload.C:
-			load()
+			again = load()
+			c.publish(time.Now())
+		case <-again:
+			again = load()
 			c.publish(time.Now())
 		case <-tick.C:
 			c.publish(time.Now())

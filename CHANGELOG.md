@@ -16,6 +16,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ### Alerts
 - Restarting the hub no longer sends every alert that is still true a second time. The hub now remembers which alerts are firing, and when each was last sent, in `alerts-state.json` in its data folder. An alert that cleared while the hub was off sends its "back to normal" message after the restart. While the hub waits for the network after a reboot, an alert that was firing gives its value 10 more minutes to come back before it counts as over. (#63)
 
+### Integrations
+- After a failed update an integration now tries again after 10 seconds, then 30 seconds, then a minute, waiting longer each time up to its normal interval. Before, it waited the whole interval, so a hub that started before the network was up showed no weather for 15 minutes. This covers the calendar and Proxmox too. A refused request, such as a wrong token or a rate limit, still waits the whole interval. (#67)
+
 ### Up/down checks
 - A check that is down now says why in `<name>.error`, for example `connection refused`, `timed out`, `unknown host name` or `HTTP 503`, so a button or an alert can show it. It's empty while the check is up. An address with no port that isn't a web address now says so instead of failing quietly. (#68)
 - Two targets whose names become the same variable, such as "My NAS" and "my-nas", overwrote each other's values. Saving them is now refused with a message naming both. A hub.json edited by hand still runs the first of the two and shows the problem under Integrations, and the admin page won't save other changes until the names are fixed. (#68)
