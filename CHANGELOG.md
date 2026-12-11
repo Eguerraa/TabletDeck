@@ -4,6 +4,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Install
+- Every download now comes with a build attestation, so `gh attestation verify <file> --repo Eguerraa/TabletDeck` can show it was built by this repository's release workflow and not swapped afterwards. [Installing a release](docs/install.md#checking-a-download) has the details. Before publishing, the release workflow also runs the hub and agent it built and checks the others are built for the right processors, and builds with fixed versions of its tools. (#79, #80, #81)
+
 ### Calendar
 - Extra dates added to a meeting series (RDATE) now show up. They were left out, and so was every date after the first of a meeting set up only with a list of dates.
 - When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
