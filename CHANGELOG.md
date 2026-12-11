@@ -12,6 +12,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
 - Deleted meetings in a series no longer come back when the feed lists a deleted date in a form the hub couldn't read. One such date used to bring back every deleted meeting in that series.
 
+### Alerts
+- Restarting the hub no longer sends every alert that is still true a second time. The hub now remembers which alerts are firing, and when each was last sent, in `alerts-state.json` in its data folder. An alert that cleared while the hub was off sends its "back to normal" message after the restart. While the hub waits for the network after a reboot, an alert that was firing gives its value 10 more minutes to come back before it counts as over. (#63)
+
 ### Up/down checks
 - A check that is down now says why in `<name>.error`, for example `connection refused`, `timed out`, `unknown host name` or `HTTP 503`, so a button or an alert can show it. It's empty while the check is up. An address with no port that isn't a web address now says so instead of failing quietly. (#68)
 - Two targets whose names become the same variable, such as "My NAS" and "my-nas", overwrote each other's values. Saving them is now refused with a message naming both. A hub.json edited by hand still runs the first of the two and shows the problem under Integrations, and the admin page won't save other changes until the names are fixed. (#68)
