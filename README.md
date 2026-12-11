@@ -63,7 +63,7 @@ The downloads aren't signed with an Apple or Microsoft certificate, so the first
 
 Every download is listed with its SHA-256 in `SHA256SUMS.txt` on the release page, and [docs/install.md](docs/install.md#checking-a-download) shows how to check yours. The code is all here, so you can also build it yourself.
 
-Then:
+### Pair a tablet
 
 1. Open the admin page on the Mac: from the TabletDeck app, or with `bin/tabletdeck admin --open` in a source checkout.
 2. Click **Pair a device** and scan the QR code with the tablet, or open the address on the tablet and type the PIN.
