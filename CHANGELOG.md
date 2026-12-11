@@ -2,10 +2,13 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
-## Unreleased
+## 2026.12.5
 
 ### Security
 - A tablet's token worked until the tablet was removed, so one copied from the network (the tablet port is plain HTTP) worked for good. The token now changes every time the tablet connects and every 6 hours while it stays connected, the old one stops working as soon as the tablet has saved the new one, and a tablet that hasn't connected for 30 days is unpaired. Open tablets pick this up on their own when the hub is updated. (GHSA-44v5-2q4p-2w3r)
+
+### Install
+- The README shows the exact clicks past the Mac and Windows warnings for the unsigned downloads.
 
 ### Calendar
 - Outlook meetings in a time zone Outlook calls "Customized Time Zone" no longer disappear. The hub now reads the zone's rules from the feed, so these meetings show at the right time, daylight saving included, and cancelled or moved occurrences in them are handled again. A zone that can't be read at all is taken as this computer's time instead of dropping the meeting. (#64)
