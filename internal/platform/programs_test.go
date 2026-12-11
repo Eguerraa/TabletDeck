@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -126,5 +127,29 @@ func TestOpensProgramMacBundles(t *testing.T) {
 		if !OpensProgram(p) {
 			t.Errorf("%s was allowed", p)
 		}
+	}
+}
+
+// A short 8.3 name can end in a document type while the real name doesn't: NOTES~1.TXT for
+// notes.txtx. Windows opens the real file, so the short name must be refused too. (It is,
+// because the link check resolves the path to its long name.) Windows only in effect.
+func TestShortNameIsJudgedByRealName(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "notes.txtx")
+	if err := os.WriteFile(real, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !OpensProgram(real) {
+		t.Fatal("an unknown type must be refused")
+	}
+	short := shortPathForTest(real)
+	if short == "" || short == real {
+		t.Skip("no 8.3 short names on this system or volume")
+	}
+	if !strings.HasSuffix(strings.ToUpper(short), ".TXT") {
+		t.Skipf("short name %s doesn't end in .TXT", short)
+	}
+	if !OpensProgram(short) {
+		t.Fatalf("%s (short for %s) was allowed as a text file", short, real)
 	}
 }
