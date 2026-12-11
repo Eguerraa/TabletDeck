@@ -5,7 +5,7 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ## Unreleased
 
 ### Calendar
-- A meeting that is in two of your calendars, such as an invite in both the work and the personal one, now counts once in the meetings left today and shows once. It's taken as the same meeting when it starts at the same time and has the same calendar ID or the same title. If only one copy has the video link, the link is kept. (#66)
+- A meeting that is in two of your calendars, such as an invite in both the work and the personal one, now counts once in the meetings left today and shows once. It's taken as the same meeting when it starts at the same time and has the same invite ID or the same title. If only one copy has the video link, the link is kept. (#66)
 
 ## 2026.12.5
 

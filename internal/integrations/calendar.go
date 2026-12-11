@@ -151,10 +151,13 @@ func mergeFeeds(feeds [][]meeting) []meeting {
 	for f, ms := range feeds {
 		used := map[int]bool{} // meetings of earlier calendars this one already matched
 		for _, m := range ms {
-			keys := []key{{m.Start.UnixNano(), "t:" + strings.ToLower(strings.Join(strings.Fields(m.Title), " "))}}
+			// The UID first: it's the surer match, and a title match taken first could use up
+			// the meeting a later copy matches by UID.
+			var keys []key
 			if m.UID != "" {
 				keys = append(keys, key{m.Start.UnixNano(), "u:" + m.UID})
 			}
+			keys = append(keys, key{m.Start.UnixNano(), "t:" + strings.ToLower(strings.Join(strings.Fields(m.Title), " "))})
 			dup := -1
 		find:
 			for _, k := range keys {

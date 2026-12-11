@@ -133,3 +133,13 @@ func TestMergeFeedsDropsCrossFeedDuplicates(t *testing.T) {
 		t.Errorf("today_left = %v, want 6", v["today_left"])
 	}
 }
+
+// A title match doesn't take the meeting a later copy matches by UID.
+func TestMergeFeedsPrefersUID(t *testing.T) {
+	at := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	work := []meeting{{Title: "Sync", Start: at, UID: "u1"}, {Title: "Sync", Start: at, UID: "u2"}}
+	personal := []meeting{{Title: "Sync", Start: at, UID: "u2"}, {Title: "Sync (moved)", Start: at, UID: "u1"}}
+	if got := mergeFeeds([][]meeting{work, personal}); len(got) != 2 {
+		t.Fatalf("got %d meetings, want 2: %+v", len(got), got)
+	}
+}
