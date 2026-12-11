@@ -44,6 +44,15 @@ The tablet side is a web page, so any tablet or phone with a current browser wor
 
 **Download:** get `TabletDeck-<version>-macos.dmg` from the [Releases page](https://github.com/Eguerraa/TabletDeck/releases), open it, drag TabletDeck onto Applications and open it from there. The builds aren't signed with an Apple certificate, so macOS asks you to allow it once; [docs/install.md](docs/install.md) shows how, and covers the Windows and Linux downloads too.
 
+### The "unverified app" warning
+
+The downloads aren't signed with an Apple or Microsoft certificate (those cost money every year), so the first launch shows a warning. This is the whole way past it:
+
+- **Mac:** open TabletDeck from Applications. macOS says it can't check it for malicious software. Click **Done**, open **System Settings → Privacy & Security**, scroll down to the line about TabletDeck and click **Open Anyway**, then confirm with your password or Touch ID. Open TabletDeck again and it starts. You do this once.
+- **Windows:** run the setup file. A blue "Windows protected your PC" box appears. Click **More info**, then **Run anyway**.
+
+Every download is listed with its SHA-256 in `SHA256SUMS.txt` on the release page, and [docs/install.md](docs/install.md#checking-a-download) shows how to check yours. The code is all here, so you can also build it yourself.
+
 **Or build it yourself:** you need [Go](https://go.dev/dl/) and the Xcode command line tools (`xcode-select --install`).
 
 ```bash
