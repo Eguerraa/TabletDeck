@@ -71,7 +71,7 @@ Builds from source call themselves `dev` unless you set one: add `-X main.versio
 
 ## How a release is made
 
-Pushing a tag such as `v2026.12.1` runs [.github/workflows/release.yml](../.github/workflows/release.yml) on GitHub Actions. It first runs the same checks as a pull request ([ci.yml](../.github/workflows/ci.yml): `gofmt`, `go vet` and the tests on Linux, Windows and macOS) and publishes nothing if they fail. It builds the Mac app on a macOS runner, the Windows agent and capture helper on a Windows runner and the Linux binaries on Ubuntu, then publishes them with `SHA256SUMS.txt` as a GitHub Release, using the CHANGELOG section of that version as the notes. The same workflow can be started by hand from the Actions tab to build without publishing.
+Pushing a tag such as `v2026.12.1` runs [.github/workflows/release.yml](../.github/workflows/release.yml) on GitHub Actions. It first runs the same checks as a pull request ([ci.yml](../.github/workflows/ci.yml): `gofmt`, `go vet` and the tests on Linux, Windows and macOS) and publishes nothing if they fail. It builds the Mac app on a macOS runner, the Windows agent and capture helper on a Windows runner and the Linux binaries on Ubuntu, runs each program once (`tabletdeck version`, and `lipo -archs` on the Mac app), then publishes them with `SHA256SUMS.txt` and a build attestation for each file as a GitHub Release, using the CHANGELOG section of that version as the notes. Runner images, Inno Setup and the actions are pinned to fixed versions in the workflow; Dependabot proposes action updates once a month. The same workflow can be started by hand from the Actions tab to build without publishing.
 
 ```bash
 git tag v2026.12.1

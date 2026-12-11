@@ -126,3 +126,11 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 ```
 
 On Windows: `Get-FileHash .\TabletDeck-<version>-windows-x64.zip` and compare with the line in `SHA256SUMS.txt`.
+
+The checksums sit next to the files they cover, so they show a download arrived intact, not that it's the file GitHub Actions built. For that, each file from 2026.12.6 on has a build attestation: GitHub's signed record of the repository, commit and workflow that built it. With the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify TabletDeck-<version>-macos.dmg --repo Eguerraa/TabletDeck
+```
+
+It prints the commit and workflow the file came from, and fails if the file was changed or built anywhere else. The same command works for every file of the release, on any system.

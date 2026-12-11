@@ -2,6 +2,11 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Install
+- Every download now comes with a build attestation, so `gh attestation verify <file> --repo Eguerraa/TabletDeck` can show it was built by this repository's release workflow and not swapped afterwards. [Installing a release](docs/install.md#checking-a-download) has the details. The release workflow also runs each program it builds once before publishing, and builds with fixed versions of its tools. (#79, #80, #81)
+
 ## 2026.12.5
 
 ### Security
