@@ -298,12 +298,10 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 		} else {
 			starts = []time.Time{start}
 		}
-		starts = append(starts, rdates(e, start, zoneFor)...)
+		starts = append(starts, eventDates(e, ics.ComponentPropertyRdate, start, zoneFor)...)
 		ex := map[int64]bool{}
-		if exd, err := e.GetExDates(); err == nil {
-			for _, t := range exd {
-				ex[t.Unix()] = true
-			}
+		for _, t := range eventDates(e, ics.ComponentPropertyExdate, start, zoneFor) {
+			ex[t.Unix()] = true
 		}
 		seen := map[int64]bool{}
 		for _, s := range starts {
@@ -332,12 +330,12 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 	return out, nil
 }
 
-// rdates reads an event's RDATEs. Each value is read on its own, so one this can't read
-// doesn't lose the others. A PERIOD counts from its start; a DATE is at the series' time of
-// day; a time without TZID or Z is in the series' zone.
-func rdates(e *ics.VEvent, start time.Time, zoneFor func(string) *time.Location) []time.Time {
+// eventDates reads an event's RDATEs or EXDATEs. Each value is read on its own, so one this
+// can't read doesn't lose the others. A PERIOD counts from its start; a DATE is at the series'
+// time of day; a time without TZID or Z is in the series' zone.
+func eventDates(e *ics.VEvent, prop ics.ComponentProperty, start time.Time, zoneFor func(string) *time.Location) []time.Time {
 	var out []time.Time
-	for _, p := range e.GetProperties(ics.ComponentPropertyRdate) {
+	for _, p := range e.GetProperties(prop) {
 		loc := start.Location()
 		if tz := p.ICalParameters["TZID"]; len(tz) == 1 {
 			loc = zoneFor(tz[0])

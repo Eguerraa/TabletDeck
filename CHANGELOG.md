@@ -7,6 +7,7 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ### Calendar
 - Extra dates added to a meeting series (RDATE) now show up. They were left out, and so was every date after the first of a meeting set up only with a list of dates.
 - When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
+- Deleted meetings in a series no longer come back when the feed lists a deleted date in a form the hub couldn't read. One such date used to bring back every deleted meeting in that series.
 
 ## 2026.12.5
 

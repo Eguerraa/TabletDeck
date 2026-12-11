@@ -85,6 +85,18 @@ func TestParseMeetingsTrickyCases(t *testing.T) {
 			want: []string{"Dec 8 10:00 Sync", "Dec 10 10:00 Sync"},
 		},
 		{
+			// As with RDATE: an EXDATE value this can't read doesn't lose the others. A DATE
+			// removes that day's occurrence, and a time with no zone is in the series' zone.
+			name: "EXDATE forms",
+			feed: icsFeed("BEGIN:VEVENT", "UID:exf", "SUMMARY:Sync",
+				"DTSTART;TZID=Europe/Berlin:20261207T100000", "DTEND;TZID=Europe/Berlin:20261207T103000",
+				"RRULE:FREQ=DAILY;COUNT=5", "EXDATE;TZID=Europe/Berlin:20261207T100000,garbage",
+				"EXDATE;VALUE=DATE:20261208", "EXDATE:20261209T100000", "END:VEVENT"),
+			from: time.Date(2026, 12, 6, 0, 0, 0, 0, berlin), to: time.Date(2026, 12, 14, 0, 0, 0, 0, berlin),
+			in:   berlin,
+			want: []string{"Dec 10 10:00 Sync", "Dec 11 10:00 Sync"},
+		},
+		{
 			// A single occurrence cancelled with an override (Google does this) disappears,
 			// and the rest of the series stays.
 			name: "cancelled override",
