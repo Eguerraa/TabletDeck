@@ -54,7 +54,16 @@ scripts/autostart.sh install
 
 This builds everything into `bin/`, signs it, and installs a LaunchAgent so the hub starts at login. On first run it creates `hub.json` with a few sample pages. [docs/building.md](docs/building.md) covers building the release app, Windows and Linux.
 
-Then:
+### The "unverified app" warning
+
+The downloads aren't signed with an Apple or Microsoft certificate, so the first launch shows a warning. This is the whole way past it:
+
+- **Mac:** open TabletDeck from Applications. macOS says it can't check it for malicious software. Click **Done**, open **System Settings → Privacy & Security**, scroll down to the line about TabletDeck and click **Open Anyway**, then confirm with your password or Touch ID. Open TabletDeck again and it starts. You do this once.
+- **Windows:** run the setup file. A blue "Windows protected your PC" box appears. Click **More info**, then **Run anyway**.
+
+Every download is listed with its SHA-256 in `SHA256SUMS.txt` on the release page, and [docs/install.md](docs/install.md#checking-a-download) shows how to check yours. The code is all here, so you can also build it yourself.
+
+### Pair a tablet
 
 1. Open the admin page on the Mac: from the TabletDeck app, or with `bin/tabletdeck admin --open` in a source checkout.
 2. Click **Pair a device** and scan the QR code with the tablet, or open the address on the tablet and type the PIN.
