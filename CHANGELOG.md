@@ -4,6 +4,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Dashboard
+- The music card no longer empties for a moment between songs. During an Apple Music AutoMix or a Spotify crossfade the player briefly reports no track, and a read of the computer's players can stall; the card now keeps the last track for up to 10 s in the first case and 30 s in the second. Pausing still shows at once.
+
 ### Tablet
 - An offline computer no longer shows its last CPU, memory and network figures as if they were live. (#45)
 - After the tablet wakes, a dead connection is noticed at once, so the first taps don't wait up to 20 s. (#46)

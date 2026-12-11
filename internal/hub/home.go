@@ -46,6 +46,8 @@ type artEntry struct {
 // so switching machines can show their music at once.
 type nowEntry struct {
 	res      json.RawMessage // the last good answer, kept when a later read fails (#25)
+	track    json.RawMessage // the last answer that named a track
+	trackAt  time.Time       // when it was read
 	okAt     time.Time       // when res was read
 	err      error           // the last read's error, if it failed
 	at       time.Time       // when the last read finished, good or not
@@ -80,7 +82,12 @@ func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := h.Call(cctx, machine, protocol.MethodNowPlaying, struct{}{})
+	// Only a slow read of a machine that's still connected is worth riding out; "offline" and
+	// "not supported" are real answers and show at once.
+	slow := err != nil && !unsupported(err) && h.online(machine) && !strings.Contains(err.Error(), "offline")
+	info := peekTrack(res, err) // decoded before taking the lock: answers can carry a 1 MB cover
 	hs.mu.Lock()
+	defer hs.mu.Unlock()
 	if hs.now == nil {
 		hs.now = map[string]*nowEntry{}
 	}
@@ -90,8 +97,80 @@ func (h *Hub) nowPlaying(ctx context.Context, machine string, quick bool) (json.
 		hs.now[machine] = e
 	}
 	e.store(res, err)
-	hs.mu.Unlock()
+	return e.steady(res, err, info, slow, time.Now())
+}
+
+// How long the Dashboard keeps showing the last track when a read is slow, or when the player
+// says nothing is playing right after something was. Reading a Mac's players can stall for a
+// poll, and during an Apple Music AutoMix or a Spotify crossfade the player briefly reports no
+// track; without this, the music card would empty and come back a few seconds later.
+var (
+	holdOnError   = 30 * time.Second
+	holdOnSilence = 10 * time.Second
+)
+
+type trackInfo struct {
+	State string `json:"state"`
+	Title string `json:"title"`
+}
+
+func peekTrack(res json.RawMessage, err error) trackInfo {
+	var t trackInfo
+	if err == nil {
+		_ = json.Unmarshal(res, &t)
+	}
+	return t
+}
+
+// steady returns what the Dashboard should show for a read: the read itself, unless it was slow
+// (slow: failed, but the machine is still connected) or came back without a track shortly
+// after a track was playing; then the last track stands in. A paused player still names its
+// track, so pausing shows at once. Call with hs.mu held.
+func (e *nowEntry) steady(res json.RawMessage, err error, info trackInfo, slow bool, now time.Time) (json.RawMessage, error) {
+	if err == nil && info.Title != "" {
+		if info.State == "playing" || info.State == "paused" || info.State == "unknown" {
+			e.track, e.trackAt = res, now
+		}
+		return res, nil
+	}
+	if e.track == nil {
+		return res, err
+	}
+	switch {
+	case err == nil && now.Sub(e.trackAt) < holdOnSilence:
+		// Between songs: the track from before, with this reading's volume and unread counts.
+		return heldTrack(e.track, res), nil
+	case slow && now.Sub(e.trackAt) < holdOnError:
+		return heldTrack(e.track, nil), nil
+	}
 	return res, err
+}
+
+// heldTrack is a remembered answer shown again: a video frame in it isn't live any more, and
+// the volume and badges come from the current reading when there is one.
+func heldTrack(track, current json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(track, &m) != nil {
+		return track
+	}
+	delete(m, "live")
+	if current != nil {
+		var c map[string]json.RawMessage
+		if json.Unmarshal(current, &c) == nil {
+			for _, k := range []string{"volume", "badges"} {
+				if v, ok := c[k]; ok {
+					m[k] = v
+				} else {
+					delete(m, k)
+				}
+			}
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return track
+	}
+	return b
 }
 
 // prefetchOthers refreshes the other online machines' answers in the background, at most
