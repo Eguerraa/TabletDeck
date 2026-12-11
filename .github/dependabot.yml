@@ -1,0 +1,10 @@
+# Keeps the actions in .github/workflows current. They're pinned by commit, with the version in a
+# comment, and Dependabot updates both together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ['*']
