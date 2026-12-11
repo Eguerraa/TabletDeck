@@ -52,7 +52,7 @@ func TestProbeSaysWhyItIsDown(t *testing.T) {
 	}
 	closed := l.Addr().String()
 	l.Close()
-	if r := probe(ctx, closed); r["up"] != false || !strings.Contains(r["error"].(string), "refused") || strings.Contains(r["error"].(string), closed) {
+	if r := probe(ctx, closed); r["up"] != false || r["error"] != "connection refused" {
 		t.Errorf("closed port: %v", r)
 	}
 
@@ -86,7 +86,7 @@ func TestProbeSaysWhyItIsDown(t *testing.T) {
 	}
 	url := srv.URL
 	srv.Close()
-	if r := probe(ctx, url); r["up"] != false || !strings.Contains(r["error"].(string), "refused") || strings.Contains(r["error"].(string), "127.0.0.1") {
+	if r := probe(ctx, url); r["up"] != false || r["error"] != "connection refused" {
 		t.Errorf("web server gone: %v", r)
 	}
 }

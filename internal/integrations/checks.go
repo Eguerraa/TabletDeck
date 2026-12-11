@@ -210,6 +210,9 @@ func probeError(ctx context.Context, err error) string {
 	if errors.As(err, &ue) {
 		err = ue.Err
 	}
+	if refused(err) { // shortNetErr adds advice, too long for a button label
+		return "connection refused"
+	}
 	err = shortNetErr(err)
 	var oe *net.OpError
 	if errors.As(err, &oe) && oe.Err != nil {
