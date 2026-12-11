@@ -21,6 +21,7 @@ import (
 
 	"tabletdeck/internal/meetlink"
 	"tabletdeck/internal/protocol"
+	"tabletdeck/internal/redact"
 )
 
 // Calendar reads ICS feeds (Outlook, Google, iCloud "publish calendar" links) on the hub and
@@ -74,7 +75,7 @@ func (c *calendar) Run(ctx context.Context, env *Env) error {
 	var urls []string
 	for _, k := range []string{"ics_url", "ics_url_2", "ics_url_3"} {
 		if u := strings.TrimSpace(env.Secrets[k]); u != "" {
-			if strings.HasPrefix(u, "webcal://") {
+			if strings.HasPrefix(strings.ToLower(u), "webcal://") {
 				u = "https://" + u[len("webcal://"):]
 			}
 			urls = append(urls, u)
@@ -136,13 +137,14 @@ func fetchMeetings(ctx context.Context, url string, from, to time.Time) ([]meeti
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, errors.New("bad calendar link")
+	if err != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return nil, errors.New("bad calendar link: it should start with https://")
 	}
 	req.Header.Set("User-Agent", "TabletDeck")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		// Go's error quotes the whole link, and a calendar link is a secret.
+		return nil, shortNetErr(redact.NetError(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {

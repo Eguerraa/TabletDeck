@@ -19,6 +19,7 @@ import (
 
 	"tabletdeck/internal/config"
 	"tabletdeck/internal/integrations"
+	"tabletdeck/internal/redact"
 	"tabletdeck/internal/vars"
 )
 
@@ -297,7 +298,10 @@ func (e *Engine) deliver(d config.AlertDestination, ev Event) error {
 		if server == "" {
 			server = "https://ntfy.sh"
 		}
-		req, _ := http.NewRequest("POST", server+"/"+topic, strings.NewReader(ev.Message))
+		req, err := http.NewRequest("POST", server+"/"+topic, strings.NewReader(ev.Message))
+		if err != nil { // a topic with a control character, say; req would be nil
+			return errors.New("bad ntfy server or topic")
+		}
 		req.Header.Set("Title", ev.Name)
 		switch ev.State {
 		case "firing":
@@ -329,8 +333,8 @@ func (e *Engine) deliver(d config.AlertDestination, ev Event) error {
 			body, _ = json.Marshal(ev)
 		}
 		req, err := http.NewRequest("POST", url, bytes.NewReader(body))
-		if err != nil {
-			return errors.New("bad webhook URL")
+		if err != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+			return errors.New("bad webhook URL: it should start with https://")
 		}
 		req.Header.Set("Content-Type", ctype)
 		return e.do(req)
@@ -344,7 +348,8 @@ func (e *Engine) do(req *http.Request) error {
 	defer cancel()
 	resp, err := e.client.Do(req.WithContext(ctx))
 	if err != nil {
-		return err
+		// Webhook URLs and ntfy topics are secrets; the error would quote them in full.
+		return redact.NetError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

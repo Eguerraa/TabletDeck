@@ -165,3 +165,18 @@ func TestMissingVariableEndsAfterGrace(t *testing.T) {
 		t.Fatal("time with the variable missing counted towards ForSec")
 	}
 }
+
+// A failed webhook delivery must not quote the webhook's URL, which carries its token.
+func TestFailedDeliveryHidesTheWebhookToken(t *testing.T) {
+	hangUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _, _ := w.(http.Hijacker).Hijack()
+		c.Close()
+	}))
+	defer hangUp.Close()
+	e := &Engine{client: http.DefaultClient}
+	req, _ := http.NewRequest("POST", hangUp.URL+"/api/webhooks/123/S3CR3T-TOKEN", nil)
+	err := e.do(req)
+	if err == nil || strings.Contains(err.Error(), "S3CR3T") {
+		t.Fatalf("got %v", err)
+	}
+}

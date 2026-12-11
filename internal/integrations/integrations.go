@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"tabletdeck/internal/protocol"
+	"tabletdeck/internal/redact"
 )
 
 // Field describes one setting or action parameter, so the admin app can draw a form.
@@ -164,15 +165,18 @@ func (m *Manager) Apply(list []Instance) {
 		m.run[id] = r
 		env := &Env{
 			ID: id, Settings: in.Settings, Secrets: m.secrets.Get(id),
-			SetVars:   func(v map[string]any) { m.setVars(id, v) },
-			Logf:      func(f string, a ...any) { log.Printf("integration %s: "+f, append([]any{id}, a...)...) },
+			SetVars: func(v map[string]any) { m.setVars(id, v) },
+			Logf: func(f string, a ...any) {
+				log.Printf("integration %s: %s", id, redact.URLs(fmt.Sprintf(f, a...)))
+			},
 			RunAction: m.runAction,
 			SetError: func(err error) {
 				m.mu.Lock()
 				if err == nil {
 					r.err = ""
 				} else {
-					r.err = err.Error()
+					// Shown in the admin page and on the tablet: no secret links (GHSA-xmfw-j8w4-rc89).
+					r.err = redact.URLs(err.Error())
 				}
 				m.mu.Unlock()
 			},
@@ -184,10 +188,11 @@ func (m *Manager) Apply(list []Instance) {
 				}
 			}()
 			if err := r.impl.Run(ctx, env); err != nil && ctx.Err() == nil {
+				msg := redact.URLs(err.Error())
 				m.mu.Lock()
-				r.err = err.Error()
+				r.err = msg
 				m.mu.Unlock()
-				log.Printf("integration %s stopped: %v", id, err)
+				log.Printf("integration %s stopped: %s", id, msg)
 			}
 		}()
 		log.Printf("integration %s (%s) started", id, in.Type)

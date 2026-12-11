@@ -1,6 +1,9 @@
 package integrations
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +76,25 @@ func TestParseMeetings(t *testing.T) {
 	}
 	if _, ok := joinTarget(ms, time.Date(2026, 12, 8, 8, 0, 0, 0, berlin)); ok {
 		t.Error("nothing to join 2 hours before")
+	}
+}
+
+// A failed fetch must not quote the calendar link: it's a secret, and the error is shown on the
+// tablet and in the admin page. Each case used to produce an error with the whole link in it.
+func TestCalendarErrorHidesTheLink(t *testing.T) {
+	hangUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _, _ := w.(http.Hijacker).Hijack()
+		c.Close() // "EOF", which Go reports with the full URL
+	}))
+	defer hangUp.Close()
+	for _, link := range []string{
+		hangUp.URL + "/owa/calendar/s3cr3t/calendar.ics",
+		"outlook.example.com/owa/calendar/s3cr3t/calendar.ics", // pasted without https://
+		"feed://outlook.example.com/owa/calendar/s3cr3t/calendar.ics",
+	} {
+		_, err := fetchMeetings(context.Background(), link, time.Now(), time.Now().Add(time.Hour))
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("%s: got %v", link, err)
+		}
 	}
 }
