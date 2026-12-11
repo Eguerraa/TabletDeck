@@ -341,6 +341,10 @@ func (a *Agent) runAction(p protocol.ActionParams) error {
 	s := a.Settings()
 	switch act.Type {
 	case "open_app":
+		// An app given by its path is a program to run, not an installed app to open.
+		if platform.LooksLikeProgramPath(act.App) && !s.AllowShell {
+			return errors.New("opening a program by its path is off on this machine (allowShell); use the app's name instead")
+		}
 		if p.Display != "" {
 			d, err := a.display(p.Display)
 			if err != nil {
@@ -352,10 +356,19 @@ func (a *Agent) runAction(p protocol.ActionParams) error {
 	case "open_url":
 		return a.P.OpenURL(act.URL)
 	case "open_path":
+		// Documents and folders open freely; programs, scripts, shortcuts, installers and
+		// anything on a network share run code, so they follow the shell switch.
+		if !s.AllowShell && platform.OpensProgram(act.Path) {
+			return errors.New("without allowShell on this machine, only folders and common document and media files open by path (by full path or ~/, not on a \\\\server share)")
+		}
 		return a.P.OpenPath(act.Path)
 	case "builtin":
 		return a.P.Builtin(act.Name)
 	case "hotkey":
+		// On Windows the hotkey's app is opened when it isn't running.
+		if act.App != "" && platform.LooksLikeProgramPath(act.App) && !s.AllowShell {
+			return errors.New("a hotkey's app given by its path is off on this machine (allowShell); use the app's name instead")
+		}
 		return a.P.Hotkey(act.Key, act.Modifiers, act.App)
 	case "docker":
 		if !s.AllowDocker {

@@ -18,9 +18,9 @@ The Deck view shows pages of buttons. Edit them in the admin page (Pages), or in
 
 | `type` | Fields | Example |
 |---|---|---|
-| `open_app` | `app` | `{ "type": "open_app", "app": "Slack" }` (the button shows the app's icon) |
+| `open_app` | `app` | `{ "type": "open_app", "app": "Slack" }` (the button shows the app's icon). Use the app's name; a path to a program needs `allowShell` on that computer. |
 | `open_url` | `url` | `{ "type": "open_url", "url": "https://example.com" }` |
-| `open_path` | `path` (`~/` works) | `{ "type": "open_path", "path": "~/Downloads" }` |
+| `open_path` | `path` (`~/` works) | `{ "type": "open_path", "path": "~/Downloads" }`. Folders and common document, picture, music and video files open freely. Anything else (a program, script, shortcut, alias, installer, app bundle or a file type it doesn't know) and anything on a network share (`\\server\share`) needs `allowShell` on that computer. Use a full path or one starting with `~/`. |
 | `builtin` | `name` | `volume_up`, `volume_down`, `mute_toggle`, `mic_toggle`, `media_playpause`, `media_next`, `media_previous`, `screenshot`, `display_sleep`, `lock` |
 | `hotkey` | `key`, `modifiers`, optional `app` | `{ "type": "hotkey", "key": "k", "modifiers": ["cmd", "shift"], "app": "Discord" }` |
 | `shortcut` | `name` | Runs a Shortcut from the Shortcuts app. A one-step "Set Focus" Shortcut makes a Focus button. |

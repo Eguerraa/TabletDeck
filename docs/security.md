@@ -23,6 +23,8 @@ TabletDeck is built for a home or office network. It never opens ports on the ro
 - Each agent has its own key, stored as a hash, and can be revoked on its own.
 - Agents connect out to the hub, so agent machines need no open port.
 - An agent enforces its own limits whatever the hub asks: `allowShell`, `allowScripts`, `allowDocker` and `allowMirror` are off unless set on that machine.
+- `allowShell` also covers opening programs. Without it, `open_path` opens only folders and known document and media types (PDFs, text, Office files, pictures, music, video). A program, script, shortcut, Finder alias, installer, app bundle, a type it doesn't know or anything on a `\\server\share` path is refused, since the system opens a file with whatever app is registered for it. `open_app` and a hotkey's app take only an app's name, not a path.
+- Hotkeys and snippets need no switch, but they press keys in whatever app is in front. If that's a terminal, they can run commands there, so give buttons to tablets you trust.
 
 ## What the tablet can do
 

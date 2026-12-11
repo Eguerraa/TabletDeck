@@ -189,10 +189,10 @@ The local machine gets the same methods through `Agent.Call` without a socket.
    - `mirror` and `browser`: the result tells the tablet to open the mirror view, because the tablet has to set up WebRTC itself;
    - anything else: the hub resolves the machine (by id or name) and sends a `call` with method `action`. The display is only passed for `open_app`.
 5. On the agent, `runAction` checks the machine's own settings before running anything:
-   - `shell` and `applescript` need `allowShell`;
+   - `shell` and `applescript` need `allowShell`, and so does anything that opens a program: `open_path` on anything but a folder or a known document or media type (programs, scripts, shortcuts, aliases, installers, app bundles, unknown types) or on a network share, and `open_app` or a hotkey's `app` given as a path rather than a name;
    - `script` and `shortcut` need `allowScripts`, and a script must be inside the scripts folder;
    - `docker` needs `allowDocker` and talks to the Docker Engine over its local Unix socket;
-   - `open_app`, `open_url`, `open_path`, `builtin`, `hotkey` and `snippet` need no switch.
+   - `open_app` and a hotkey's `app` by name, `open_url`, `open_path` on a folder or a known document or media type, `builtin`, `hotkey` and `snippet` need no switch. A hotkey or snippet types into whatever app is in front, a terminal included, so it can do anything the person at the keyboard could.
    
    These checks run on the agent, so a hub config cannot turn on something the machine's owner did not allow. For the hub's own machine the settings come from `localAgent` in `hub.json`; for a standalone agent they come from its `agent.json`.
 6. After an action the agent resamples its slow stats, so a mute button shows its new state quickly.

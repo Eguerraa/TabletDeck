@@ -386,7 +386,7 @@ func (w *win) Apps() ([]string, error) {
 func (w *win) OpenApp(app string) error {
 	// A program path doesn't need the Start menu list (reading it starts PowerShell).
 	if strings.ContainsAny(app, `\/`) || strings.HasSuffix(strings.ToLower(app), ".exe") {
-		return shellOpen(expandPath(app))
+		return shellOpen(ExpandPath(app))
 	}
 	if a, ok := w.findApp(app); ok {
 		return shellOpen(`shell:AppsFolder\` + a.AppID)
@@ -401,16 +401,11 @@ func (*win) OpenURL(url string) error {
 	return shellOpen(url)
 }
 
-func expandPath(p string) string {
-	if strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		home, _ := os.UserHomeDir()
-		p = filepath.Join(home, p[2:])
-	}
-	return os.ExpandEnv(regexp.MustCompile(`%([A-Za-z0-9_]+)%`).ReplaceAllString(p, "$${$1}"))
-}
-
 func (*win) OpenPath(path string) error {
-	path = expandPath(path)
+	path = ExpandPath(path)
+	if !filepath.IsAbs(path) {
+		return errors.New(`use a full path (C:\...), or one starting with ~\`)
+	}
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("%s does not exist", path)
 	}

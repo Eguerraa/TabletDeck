@@ -144,9 +144,9 @@ func (d *darwin) OpenURL(url string) error {
 }
 
 func (d *darwin) OpenPath(path string) error {
-	if strings.HasPrefix(path, "~/") {
-		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, path[2:])
+	path = ExpandPath(path)
+	if !filepath.IsAbs(path) {
+		return errors.New("use a full path, or one starting with ~/")
 	}
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("%s does not exist", path)
