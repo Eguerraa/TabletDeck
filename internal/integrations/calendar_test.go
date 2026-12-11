@@ -98,3 +98,38 @@ func TestCalendarErrorHidesTheLink(t *testing.T) {
 		}
 	}
 }
+
+// A meeting in two calendars counts once; different meetings, and two events with the same
+// title and time inside one calendar, are all kept (#66).
+func TestMergeFeedsDropsCrossFeedDuplicates(t *testing.T) {
+	at := func(h int) time.Time { return time.Date(2026, 12, 8, h, 0, 0, 0, time.UTC) }
+	work := []meeting{
+		{Title: "Planning", Start: at(9), End: at(10), UID: "abc"},
+		{Title: "Lunch", Start: at(12), End: at(13), UID: "w-lunch"},
+		{Title: "Office hours", Start: at(15), End: at(16), UID: "oh-1"},
+		{Title: "Office hours", Start: at(15), End: at(16), UID: "oh-2"},
+	}
+	personal := []meeting{
+		{Title: "Planning (forwarded)", Start: at(9), End: at(10), UID: "abc", Link: "https://meet.example/x"}, // same UID
+		{Title: "  lunch ", Start: at(12), End: at(13), UID: "p-lunch"},                                       // same title, new UID
+		{Title: "Lunch", Start: at(14), End: at(15), UID: "p-lunch-2"},                                        // same title, other time
+		{Title: "Office hours", Start: at(15), End: at(16), UID: "oh-copy"},                                   // matches only one of the two
+		{Title: "Dentist", Start: at(11), End: at(12), UID: "dentist"},
+	}
+	got := mergeFeeds([][]meeting{work, personal})
+	var titles []string
+	for _, m := range got {
+		titles = append(titles, m.Start.Format("15")+" "+m.Title)
+	}
+	want := "09 Planning|11 Dentist|12 Lunch|14 Lunch|15 Office hours|15 Office hours"
+	if strings.Join(titles, "|") != want {
+		t.Fatalf("got  %s\nwant %s", strings.Join(titles, "|"), want)
+	}
+	if got[0].Link != "https://meet.example/x" {
+		t.Errorf("the copy's meeting link should fill in a missing one: %q", got[0].Link)
+	}
+	now := at(8)
+	if v := meetingVars(got, now); v["today_left"] != float64(6) {
+		t.Errorf("today_left = %v, want 6", v["today_left"])
+	}
+}
