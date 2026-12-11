@@ -54,6 +54,9 @@ func (h *Hub) broadcastConfig() {
 	}
 }
 
+// tokenRefresh is how often a connected tablet gets a new token.
+var tokenRefresh = 6 * time.Hour
+
 // handleSurface serves /ws. Browsers can't set headers on WebSockets, so the first
 // message must be {"type":"auth","data":{"token":"..."}} within 5 seconds.
 func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +85,12 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 		conn.Close(4001, "auth required")
 		return
 	}
-	dev, ok := h.Store.CheckDevice(auth.Token, ip)
+	dev, newToken, ok, expired := h.Store.AuthDevice(auth.Token, ip)
+	if expired {
+		log.Printf("device %q was away more than %d days and was removed; pair it again", dev.Name, int(store.DeviceIdleExpiry.Hours()/24))
+		conn.Close(4001, "expired")
+		return
+	}
 	if !ok {
 		h.fails.note(ip)
 		log.Printf("rejected device token from %s", ip)
@@ -95,7 +103,7 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 	s := &surface{device: dev, out: make(chan []byte, 64), cancel: cancel, mirrors: map[string]string{}}
 
 	// Initial state, queued before the surface is registered for broadcasts.
-	ready, _ := protocol.Marshal(protocol.TypeReady, "", "", map[string]string{"device": dev.Name, "build": web.SurfaceBuild})
+	ready, _ := protocol.Marshal(protocol.TypeReady, "", "", map[string]any{"device": dev.Name, "build": web.SurfaceBuild, "token": newToken, "seq": dev.TokenSeq})
 	cfg, _ := protocol.Marshal(protocol.TypeConfig, "", "", h.PublicConfig())
 	machines, _ := protocol.Marshal(protocol.TypeMachines, "", "", h.Machines())
 	states, _ := protocol.Marshal(protocol.TypeStates, "", "", h.States())
@@ -127,11 +135,22 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		ping := time.NewTicker(30 * time.Second)
 		defer ping.Stop()
+		// A tablet can stay connected for days: give it a new token now and then, so the one
+		// it connected with doesn't stay valid all that time.
+		refresh := time.NewTicker(tokenRefresh)
+		defer refresh.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-refresh.C:
+				if t, seq := h.Store.NewDeviceToken(dev.ID); t != "" {
+					if b, err := protocol.Marshal(protocol.TypeToken, "", "", map[string]any{"token": t, "seq": seq}); err == nil {
+						s.send(b)
+					}
+				}
 			case <-ping.C:
+				h.Store.TouchDevice(dev.ID)
 				pctx, c := context.WithTimeout(ctx, 10*time.Second)
 				err := conn.Ping(pctx)
 				c()
@@ -159,6 +178,15 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 		}
 		var req protocol.Envelope
 		if json.Unmarshal(data, &req) != nil {
+			continue
+		}
+		if req.Type == protocol.TypeTokenSaved {
+			var t struct{ Token string }
+			if json.Unmarshal(req.Data, &t) == nil && t.Token != "" {
+				if !h.Store.ConfirmDeviceToken(dev.ID, t.Token) {
+					log.Printf("device %q confirmed a token it wasn't sent (or no longer valid)", dev.Name)
+				}
+			}
 			continue
 		}
 		go h.surfaceRequest(ctx, s, req, who)

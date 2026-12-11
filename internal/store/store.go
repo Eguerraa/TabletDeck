@@ -20,12 +20,17 @@ import (
 )
 
 type Device struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	TokenHash string    `json:"tokenHash"`
-	Created   time.Time `json:"created"`
-	LastSeen  time.Time `json:"lastSeen,omitempty"`
-	LastIP    string    `json:"lastIp,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// TokenHash is the token the device last proved it has. PendingHashes are tokens sent to
+	// it since then, oldest first; the first one it uses becomes TokenHash.
+	TokenHash     string   `json:"tokenHash"`
+	PendingHashes []string `json:"pendingTokenHashes,omitempty"`
+	// TokenSeq numbers the tokens sent to this device, so its tabs keep the newest one.
+	TokenSeq int       `json:"tokenSeq,omitempty"`
+	Created  time.Time `json:"created"`
+	LastSeen time.Time `json:"lastSeen,omitzero"`
+	LastIP   string    `json:"lastIp,omitempty"`
 }
 
 type AgentRec struct {
@@ -67,7 +72,20 @@ func Open(dataDir string) (*Store, error) {
 func (s *Store) save() error {
 	b, _ := json.MarshalIndent(s.st, "", "  ")
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	// Synced before the rename: tokens change on every tablet connection, and after a power
+	// cut an empty or old file would lock tablets out or stop the hub from starting.
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.path)
@@ -99,31 +117,156 @@ func (s *Store) AddDevice(name string) (Device, string, error) {
 	return d, token, s.save()
 }
 
-// CheckDevice returns the device a token belongs to.
-func (s *Store) CheckDevice(token, ip string) (Device, bool) {
-	if token == "" {
-		return Device{}, false
+// DeviceIdleExpiry is how long a paired device may stay away. After that its token no longer
+// works and the device is removed; pair it again.
+const DeviceIdleExpiry = 30 * 24 * time.Hour
+
+// maxPending is how many tokens sent to a device may wait to be used. Several tabs on one
+// tablet each get one; older ones are dropped.
+const maxPending = 8
+
+func idle(d Device, now time.Time) bool {
+	last := d.LastSeen
+	if last.IsZero() {
+		last = d.Created
 	}
+	return now.Sub(last) > DeviceIdleExpiry
+}
+
+// AuthDevice checks a device's token and gives it a new one. The tablet port is plain HTTP,
+// so tokens change: when the device connects with a token it was sent, the one it used
+// before stops working. A token sent to it stays valid until it uses a newer one, so a
+// device that never received its new token (the connection dropped, the page was
+// suspended) still gets in with the one it has. A device not seen for DeviceIdleExpiry is
+// removed. expired=true means the token belonged to a device just removed for that.
+func (s *Store) AuthDevice(token, ip string) (d Device, newToken string, ok, expired bool) {
+	if token == "" {
+		return Device{}, "", false, false
+	}
+	h := Hash(token)
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, dev := range s.st.Devices {
+		pending := -1
+		for k, p := range dev.PendingHashes {
+			if equalHash(p, h) {
+				pending = k
+			}
+		}
+		if pending < 0 && !equalHash(dev.TokenHash, h) {
+			continue
+		}
+		if idle(dev, now) {
+			s.st.Devices = append(s.st.Devices[:i], s.st.Devices[i+1:]...)
+			_ = s.save()
+			return dev, "", false, true
+		}
+		p := &s.st.Devices[i]
+		if pending >= 0 {
+			// The device has this one: the token before it is done. Tokens sent after it
+			// (to another tab) stay valid.
+			p.TokenHash = h
+			p.PendingHashes = append([]string(nil), dev.PendingHashes[pending+1:]...)
+		}
+		p.LastSeen, p.LastIP = now, ip
+		newToken = p.addPending()
+		if err := s.save(); err != nil {
+			// Not stored: keep the device as it was, and its token working. Number 0, so the
+			// tablet doesn't take this older token for a newer one.
+			s.st.Devices[i] = dev
+			dev.TokenSeq = 0
+			return dev, token, true, false
+		}
+		return *p, newToken, true, false
+	}
+	return Device{}, "", false, false
+}
+
+func (d *Device) addPending() string {
+	t := RandomToken(32)
+	d.TokenSeq++
+	d.PendingHashes = append(d.PendingHashes, Hash(t))
+	if n := len(d.PendingHashes); n > maxPending {
+		d.PendingHashes = append([]string(nil), d.PendingHashes[n-maxPending:]...)
+	}
+	return t
+}
+
+// ConfirmDeviceToken is the device saying it saved a token it was sent: from then on only
+// that token and newer ones work, so the token it connected with (which crossed the network)
+// stops working at once.
+func (s *Store) ConfirmDeviceToken(id, token string) bool {
 	h := Hash(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i, d := range s.st.Devices {
-		if equalHash(d.TokenHash, h) {
-			// Only write lastSeen occasionally.
-			if time.Since(d.LastSeen) > time.Minute || d.LastIP != ip {
-				s.st.Devices[i].LastSeen, s.st.Devices[i].LastIP = time.Now(), ip
-				_ = s.save()
-			}
-			return s.st.Devices[i], true
+	for i := range s.st.Devices {
+		d := &s.st.Devices[i]
+		if d.ID != id {
+			continue
 		}
+		for k, p := range d.PendingHashes {
+			if equalHash(p, h) {
+				old := *d
+				d.TokenHash = h
+				d.PendingHashes = append([]string(nil), d.PendingHashes[k+1:]...)
+				if s.save() != nil {
+					*d = old
+					return false
+				}
+				return true
+			}
+		}
+		return false
 	}
-	return Device{}, false
+	return false
 }
 
+// NewDeviceToken sends a connected device a fresh token, so one that stays connected for
+// days doesn't keep the same token all that time. It returns the token and its number, or ""
+// if the device is gone.
+func (s *Store) NewDeviceToken(id string) (string, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.st.Devices {
+		if s.st.Devices[i].ID == id {
+			old := s.st.Devices[i]
+			old.PendingHashes = append([]string(nil), old.PendingHashes...)
+			t := s.st.Devices[i].addPending()
+			if s.save() != nil {
+				s.st.Devices[i] = old
+				return "", 0
+			}
+			return t, s.st.Devices[i].TokenSeq
+		}
+	}
+	return "", 0
+}
+
+// TouchDevice records that a device is still connected, so one that stays connected
+// doesn't count as away. Written at most once an hour.
+func (s *Store) TouchDevice(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.st.Devices {
+		if s.st.Devices[i].ID == id && time.Since(s.st.Devices[i].LastSeen) > time.Hour {
+			s.st.Devices[i].LastSeen = time.Now()
+			_ = s.save()
+			return
+		}
+	}
+}
+
+// Devices lists the paired devices, without their token hashes.
 func (s *Store) Devices() []Device {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]Device(nil), s.st.Devices...)
+	out := make([]Device, len(s.st.Devices))
+	for i, d := range s.st.Devices {
+		d.TokenHash, d.PendingHashes = "", nil
+		out[i] = d
+	}
+	return out
 }
 
 func (s *Store) RemoveDevice(id string) bool {

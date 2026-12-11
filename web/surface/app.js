@@ -60,7 +60,7 @@
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) { $('#pair-err').textContent = body.error || 'Pairing failed'; return; }
-      token = body.token; store.set('td-token', token);
+      token = body.token; store.set('td-token', token); store.del('td-token-seq');
       $('#pair').hidden = true;
       connect();
     } catch { $('#pair-err').textContent = "Can't reach the computer"; }
@@ -75,16 +75,30 @@
   // and the hub is usually back within seconds of a restart).
   let lastMsg = 0, retryTimer = null;
   function connect() {
+    // Another tab on this device may have received a newer token.
+    token = store.get('td-token') || token;
     if (!token) return showPair();
     clearTimeout(retryTimer); retryTimer = null;
+    const sent = token;
     const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws = sock;
-    sock.onopen = () => { lastMsg = Date.now(); sock.send(JSON.stringify({ type: 'auth', data: { token } })); };
-    sock.onmessage = e => { lastMsg = Date.now(); try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+    sock.onopen = () => { lastMsg = Date.now(); sock.send(JSON.stringify({ type: 'auth', data: { token: sent } })); };
+    sock.onmessage = e => { if (sock !== ws) return; lastMsg = Date.now(); try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
     sock.onclose = e => {
       if (sock !== ws) return; // an old socket we already replaced
       lost();
-      if (e.code === 4001) { store.del('td-token'); token = null; showPair('This device is no longer paired. Pair it again.'); return; }
+      if (e.code === 4001) {
+        // The token changes on every connection; another tab may already have a newer one.
+        const saved = store.get('td-token');
+        if (e.reason !== 'expired' && saved && saved !== sent) { token = saved; retryTimer = setTimeout(connect, 250); return; }
+        // This tab's own newest token may still work even if the saved one doesn't.
+        if (e.reason !== 'expired' && token && token !== sent) { store.set('td-token', token); retryTimer = setTimeout(connect, 250); return; }
+        store.del('td-token'); store.del('td-token-seq'); token = null;
+        showPair(e.reason === 'expired'
+          ? "This device wasn't used for 30 days, so it was unpaired. Pair it again."
+          : 'This device is no longer paired. Pair it again.');
+        return;
+      }
       retry = Math.min(retry + 1, 6);
       retryTimer = setTimeout(connect, Math.min(5000, 250 * 2 ** retry));
     };
@@ -128,9 +142,33 @@
     });
   }
 
+  // Tokens are numbered, so with several tabs open the newest one is the one kept. The hub is
+  // told a few seconds later, once the browser has written it to disk: from then on the token
+  // before it stops working.
+  let ackTimer = null;
+  function saveToken(t, seq) {
+    if (!t) return;
+    token = t;
+    if (seq && seq < Number(store.get('td-token-seq') || 0) && store.get('td-token')) return; // a tab has a newer one
+    store.set('td-token', t);
+    if (seq) store.set('td-token-seq', String(seq));
+    const sock = ws;
+    clearTimeout(ackTimer);
+    ackTimer = setTimeout(() => {
+      if (sock === ws && sock.readyState === WebSocket.OPEN && store.get('td-token') === t) {
+        try { sock.send(JSON.stringify({ type: 'tokenSaved', data: { token: t } })); } catch {}
+      }
+    }, 5000);
+  }
+
   function onMessage(m) {
     switch (m.type) {
+      case 'token': // the hub sends a new token now and then while connected
+        saveToken(m.data?.token, m.data?.seq);
+        break;
       case 'ready':
+        // A new token on every connection. Once it's saved, the one before stops working.
+        saveToken(m.data?.token, m.data?.seq);
         retry = 0; $('#conn').classList.add('on');
         // The hub was updated while this page stayed open: load the new version.
         if (m.data?.build) { if (pageBuild && pageBuild !== m.data.build) return location.reload(); pageBuild = m.data.build; }

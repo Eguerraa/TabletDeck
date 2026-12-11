@@ -14,8 +14,9 @@ TabletDeck is built for a home or office network. It never opens ports on the ro
 
 - Pairing uses a QR code (a 32-byte secret in the URL fragment, so it isn't sent in the request line or logged) or a 6-digit PIN. Both expire after 5 minutes and work once. An address that gets the PIN wrong 5 times can't use the PIN again for that offer, and 30 wrong PINs in all end the PIN. The QR code keeps working, since its secret can't be guessed.
 - Each paired tablet gets its own random token. The hub stores only its SHA-256 hash. Revoke a tablet in the admin page and it is disconnected immediately.
+- The token changes every time the tablet connects, and every 6 hours while it stays connected. As soon as the tablet has saved a new token, the one before stops working, so a token copied from the network or a backup is useless once the tablet has its next one. A tablet that hasn't been connected for 30 days (counting time the hub was off) is unpaired and has to pair again.
 - After 20 failed attempts from one address in 10 minutes, that address is blocked for 10 minutes.
-- Tablet traffic is plain HTTP. Anyone who can read your network traffic could read it, so use TabletDeck on a network you trust, or over a VPN such as Tailscale.
+- Tablet traffic is plain HTTP. Anyone who can read your network traffic could read it, including each new token as it is sent, and use the tablet's access until the tablet next connects. Someone who copies a token and connects with it before the tablet does gets tokens of their own and can stay connected until you remove the device in the admin page. If a tablet you didn't remove asks to be paired again, remove its old entry and pair it afresh. Use TabletDeck on a network you trust, or over a VPN such as Tailscale.
 
 ## Agents
 

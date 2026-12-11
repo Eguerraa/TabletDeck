@@ -28,7 +28,9 @@ const (
 
 	// surface <-> hub
 	TypeAuth       = "auth"       // surface -> hub, first message: {"token": "..."}
-	TypeReady      = "ready"      // hub -> surface after auth
+	TypeReady      = "ready"      // hub -> surface after auth, with the device's new token
+	TypeToken      = "token"      // hub -> surface: {"token": "..."}, a new token for this device
+	TypeTokenSaved = "tokenSaved" // surface -> hub: {"token": "..."}, the tablet saved it
 	TypeConfig     = "config"     // hub -> surface: public config
 	TypeMachines   = "machines"   // hub -> surface: []MachineInfo
 	TypePress      = "press"      // surface -> hub: PressData
