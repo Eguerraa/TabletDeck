@@ -31,7 +31,7 @@ The dot next to the title turns grey while the tablet has no connection to the h
 
 ## Pairing fails
 
-- The QR code and PIN last 5 minutes and work once. Five wrong PINs cancel them. Click Pair a device again for a new one.
+- The QR code and PIN last 5 minutes and work once. After five wrong PINs from one address, that address can't use the PIN again for this offer, but scanning the QR code still works. Click Pair a device again for a new PIN.
 - After 20 failed attempts in 10 minutes, the tablet's address is blocked for 10 minutes.
 
 ## "The admin page only opens on the hub machine itself"

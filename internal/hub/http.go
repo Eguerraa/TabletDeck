@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"strings"
@@ -222,12 +223,23 @@ func (h *Hub) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 429, map[string]string{"error": "too many attempts, wait 10 minutes"})
 		return
 	}
+	// Only JSON: a page on another site can't send that without the browser asking first, so it
+	// can't make a visitor's browser try PINs here.
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		writeJSON(w, 415, map[string]string{"error": "send JSON"})
+		return
+	}
 	var req struct{ Secret, PIN, Name string }
 	if err := readJSON(r, &req); err != nil {
 		writeJSON(w, 400, map[string]string{"error": "bad request"})
 		return
 	}
-	if !h.pairing.Use(strings.TrimSpace(req.Secret), strings.TrimSpace(req.PIN)) {
+	secret, pin := strings.TrimSpace(req.Secret), strings.TrimSpace(req.PIN)
+	if secret == "" && pin == "" {
+		writeJSON(w, 400, map[string]string{"error": "enter the PIN"})
+		return
+	}
+	if !h.pairing.Use(secret, pin, ip) {
 		h.fails.note(ip)
 		log.Printf("wrong or expired pairing code from %s", ip)
 		writeJSON(w, 401, map[string]string{"error": "wrong or expired code; start pairing again on the computer"})

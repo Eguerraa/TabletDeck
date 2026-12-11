@@ -6,6 +6,7 @@ import (
 	"encoding/base32"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +22,19 @@ type pairState struct {
 	secret  string
 	pin     string
 	expires time.Time
-	wrong   int
+	wrong   map[string]int // wrong PINs for this offer, by address
+	total   int            // wrong PINs from all addresses
 }
+
+// The PIN is short, so its tries are limited: an address that gets it wrong 5 times can't try
+// the PIN again for this offer, and 30 wrong PINs in all end the PIN (not the offer). The QR
+// code's secret is 32 random bytes, which can't be guessed, so wrong secrets aren't counted and
+// the QR code keeps working whatever happens to the PIN. Nobody else on the network can then
+// stop a tablet from pairing with the QR code.
+const (
+	pairTriesPerAddress = 5
+	pairTriesTotal      = 30
+)
 
 type PairOffer struct {
 	Secret  string    `json:"secret"`
@@ -38,28 +50,52 @@ func (p *pairState) Start() PairOffer {
 	p.secret = store.RandomToken(32)
 	p.pin = fmt.Sprintf("%06d", n.Int64())
 	p.expires = time.Now().Add(pairTTL)
-	p.wrong = 0
+	p.wrong, p.total = map[string]int{}, 0
 	return PairOffer{Secret: p.secret, PIN: p.pin, Expires: p.expires}
 }
 
-// Use consumes the offer if the secret or PIN matches. 5 wrong tries cancel it.
-func (p *pairState) Use(secret, pin string) bool {
+// Use consumes the offer if the secret or PIN matches.
+func (p *pairState) Use(secret, pin, ip string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.secret == "" || time.Now().After(p.expires) {
 		return false
 	}
-	ok := (secret != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(p.secret)) == 1) ||
-		(pin != "" && subtle.ConstantTimeCompare([]byte(pin), []byte(p.pin)) == 1)
-	if ok {
+	if secret != "" {
+		if subtle.ConstantTimeCompare([]byte(secret), []byte(p.secret)) == 1 {
+			p.secret, p.pin = "", ""
+			return true
+		}
+		return false // a wrong secret isn't a guess worth counting
+	}
+	key := addrKey(ip)
+	if pin == "" || p.pin == "" || p.wrong[key] >= pairTriesPerAddress {
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(pin), []byte(p.pin)) == 1 {
 		p.secret, p.pin = "", ""
 		return true
 	}
-	p.wrong++
-	if p.wrong >= 5 {
-		p.secret, p.pin = "", ""
+	if p.wrong == nil {
+		p.wrong = map[string]int{}
+	}
+	p.wrong[key]++
+	p.total++
+	if p.total >= pairTriesTotal {
+		p.pin = "" // the QR code still works
 	}
 	return false
+}
+
+// addrKey is the address a wrong PIN is counted against. Each address counts by itself: on a
+// home network every IPv6 device shares one /64, so grouping by network would let one device
+// lock the PIN for all of them. The 30-in-all limit bounds guessing from many addresses.
+func addrKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	return a.WithZone("").Unmap().String()
 }
 
 func (p *pairState) Cancel() {

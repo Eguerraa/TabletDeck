@@ -107,7 +107,7 @@ A mode is a preset over the same building blocks: pages, widgets, and which mach
 4. The hub shows "Allow *Galaxy Tab S9*?" in the admin app. On approval it issues a device credential, which is a random token. The hub stores only its hash.
 5. The tablet keeps the token and uses it for every request and for its WebSocket. Revoking the device in the admin app disconnects it immediately.
 
-Devices without a camera can use a 6-digit PIN shown beside the QR code. The rules are the same: 5 minutes, single use, and it is destroyed after 5 wrong attempts.
+Devices without a camera can use a 6-digit PIN shown beside the QR code. The rules are the same: 5 minutes and single use. Each address gets 5 tries at the PIN, and 30 wrong PINs in all end it; the QR code still works.
 
 ### Agents (enrollment code)
 

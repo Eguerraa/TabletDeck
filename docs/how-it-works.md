@@ -98,7 +98,7 @@ On top of the network guard, the hub counts failed authentication and pairing at
 1. On the hub machine, the admin page (or `tabletdeck pair`) calls `POST /admin/api/pair`. The hub creates one pairing offer: a 32-byte random secret and a 6-digit PIN, both valid for 5 minutes. A new offer replaces the old one.
 2. The hub returns a QR code for `http://<lan-address>:<port>/pair#s=<secret>`. The secret is in the URL fragment, so the browser never sends it in a request line.
 3. The tablet opens the link. `app.js` reads the secret from the fragment, removes it from the address bar, and asks for a device name. Without a QR code, the user opens the hub address and types the PIN.
-4. The tablet posts `{secret, pin, name}` to `POST /api/pair`. The hub compares in constant time. A match consumes the offer; 5 wrong tries cancel it.
+4. The tablet posts `{secret, pin, name}` to `POST /api/pair`. The hub compares in constant time. The request must be JSON with a secret or a PIN. A match consumes the offer. Only wrong PINs are counted (the 32-byte secret can't be guessed): after 5 from one address, that address can't use the PIN, and 30 in all end the PIN. The QR code keeps working either way, so nobody else on the network can stop the tablet from pairing with the QR code.
 5. The hub creates a device record with a 32-byte random token, stores only the token's SHA-256 hash in `state.json`, and returns the token once.
 6. The tablet keeps the token in `localStorage` and opens `/ws`. Browsers cannot set headers on a WebSocket, so the first message must be `{"type":"auth","data":{"token":"..."}}` within 5 seconds. A bad token closes the socket with code 4001; the tablet then deletes its token and shows the pairing screen again.
 
