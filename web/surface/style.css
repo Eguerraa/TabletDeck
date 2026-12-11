@@ -223,11 +223,11 @@ main.dash-only .dash.all { grid-template-columns: repeat(auto-fill, minmax(330px
 .pair .err { color: var(--bad); min-height: 1em; }
 .pair .hint { font-size: 13px; }
 .pair .alt { background: none; color: var(--muted); border: 1px solid var(--line-2); }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 12px); background: var(--raise-2); border: 1px solid var(--line-2); padding: 11px 18px; border-radius: 18px; text-align: center; opacity: 0; transition: opacity .2s, transform .2s var(--ease); pointer-events: none; max-width: 80vw; z-index: 60; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); background: var(--raise-2); border: 1px solid var(--line-2); padding: 11px 18px; border-radius: 18px; text-align: center; opacity: 0; transition: opacity .2s, transform .2s var(--ease); pointer-events: none; max-width: 80vw; z-index: 60; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .dash::-webkit-scrollbar, .grid::-webkit-scrollbar, .pages::-webkit-scrollbar { display: none; }
 .grid, .pages { scrollbar-width: none; }
-.banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; min-width: min(560px, 90vw); max-width: 92vw;
+.banner { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 20; min-width: min(560px, 90vw); max-width: 92vw;
   display: flex; flex-direction: column; gap: 2px; padding: 12px 18px 12px 20px; border-radius: 16px; background: var(--raise);
   border: 1px solid var(--line-2); box-shadow: inset 3px 0 0 var(--bad); cursor: pointer; }
 .banner[hidden] { display: none; }

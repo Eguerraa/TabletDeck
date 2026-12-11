@@ -30,6 +30,10 @@
     return 'Browser';
   }
 
+  // A Home Screen web app (iPhone/iPad "Add to Home Screen", or an installed PWA).
+  const homeScreenApp = navigator.standalone === true ||
+    matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+
   function showPair(msg = '') {
     $('#pair').hidden = false;
     $('#pair-err').textContent = msg;
@@ -38,7 +42,10 @@
     $('#pair-pin').hidden = viaQR;
     $('#pair-text').innerHTML = viaQR
       ? 'Name this device, then tap Connect.'
-      : 'On the computer, open the admin page and click <b>Pair a device</b>. Scan the QR code, or enter the 6-digit PIN here.';
+      : homeScreenApp
+        // The camera opens a QR link in Safari, not in this app, so only the PIN works here.
+        ? 'On the computer, open the admin page and click <b>Pair a device</b>, then enter the 6-digit PIN here.'
+        : 'On the computer, open the admin page and click <b>Pair a device</b>. Scan the QR code, or enter the 6-digit PIN here.';
   }
 
   $('#pair-form').addEventListener('submit', async e => {
@@ -191,17 +198,18 @@
   // Home Screen app keeps its own storage, so it asks for a new pairing the first time.
   const docEl = document.documentElement;
   const canFullscreen = !!(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
-  const homeScreenApp = navigator.standalone === true ||
-    matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
   if (homeScreenApp && !canFullscreen) $('#fullscreen').hidden = true;
   $('#fullscreen').addEventListener('click', () => {
     if (document.fullscreenElement || document.webkitFullscreenElement) {
-      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      p?.catch?.(() => {});
     } else if (canFullscreen) {
       const p = (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl);
       p?.catch?.(() => {});
     } else {
-      toast('For full screen on iPhone: tap Share, then Add to Home Screen, and open TabletDeck from there. You pair it once more.', 9000);
+      toast(/iPhone|iPod/.test(navigator.userAgent)
+        ? 'For full screen on iPhone: tap Share, then Add to Home Screen, and open TabletDeck from there. Pair it once more with the PIN.'
+        : "This browser can't go full screen. Add TabletDeck to the home screen from its menu instead.", 9000);
     }
   });
 
