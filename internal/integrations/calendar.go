@@ -157,10 +157,25 @@ func fetchMeetings(ctx context.Context, url string, from, to time.Time) ([]meeti
 // It handles time zones (including Windows names from Outlook), RRULE, EXDATE,
 // moved single occurrences (RECURRENCE-ID) and skips all-day and cancelled events.
 func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
-	cal, err := ics.ParseCalendarWithOptions(r, ics.WithWindowsTimezoneMapping())
+	// Times are read after parsing, so the mapper can use the feed's own VTIMEZONEs.
+	var zones map[string]*time.Location
+	cal, err := ics.ParseCalendarWithOptions(r, ics.WithTimezoneMapper(func(tzid string) *time.Location {
+		if loc := ics.WindowsTimezoneToIANA(tzid); loc != nil {
+			return loc
+		}
+		if loc, err := time.LoadLocation(tzid); err == nil && tzid != "" && !strings.EqualFold(tzid, "local") {
+			return loc
+		}
+		if loc := zones[tzid]; loc != nil {
+			return loc
+		}
+		// A zone nobody can name: this computer's time is closer than dropping the event.
+		return time.Local
+	}))
 	if err != nil {
 		return nil, fmt.Errorf("not a valid calendar: %w", err)
 	}
+	zones = feedZones(cal)
 	type key struct {
 		uid string
 		at  int64

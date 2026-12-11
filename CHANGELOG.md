@@ -2,6 +2,11 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Calendar
+- Outlook meetings in a time zone Outlook calls "Customized Time Zone" no longer disappear. The hub now reads the zone's rules from the feed, so these meetings show at the right time, daylight saving included, and cancelled or moved occurrences in them are handled again. A zone that can't be read at all is taken as this computer's time instead of dropping the meeting. (#64)
+
 ## 2026.12.4
 
 ### Security
