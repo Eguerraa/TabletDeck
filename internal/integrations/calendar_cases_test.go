@@ -179,6 +179,20 @@ func TestParseMeetingsTrickyCases(t *testing.T) {
 			want: []string{"Dec 7 10:00 Review", "Dec 9 16:00 Review", "Dec 10 09:00 Review", "Dec 14 10:00 Review"},
 		},
 		{
+			// A value this can't read is skipped, not every RDATE with it. A PERIOD counts from
+			// its start, a DATE is at the series' time, a time with no zone is in the series' zone.
+			name: "RDATE forms",
+			feed: icsFeed("BEGIN:VEVENT", "UID:rdf", "SUMMARY:Review",
+				"DTSTART;TZID=Europe/Berlin:20261207T100000", "DTEND;TZID=Europe/Berlin:20261207T110000",
+				"RDATE;TZID=Europe/Berlin:20261208T100000,garbage",
+				"RDATE;VALUE=PERIOD:20261209T120000Z/20261209T130000Z",
+				"RDATE;VALUE=DATE:20261210", "RDATE:20261211T150000", "END:VEVENT"),
+			from: time.Date(2026, 12, 6, 0, 0, 0, 0, berlin), to: time.Date(2026, 12, 20, 0, 0, 0, 0, berlin),
+			in: berlin,
+			want: []string{"Dec 7 10:00 Review", "Dec 8 10:00 Review", "Dec 9 13:00 Review",
+				"Dec 10 10:00 Review", "Dec 11 15:00 Review"},
+		},
+		{
 			// Without an RRULE the event happens at DTSTART and on each RDATE.
 			name: "RDATE without an RRULE",
 			feed: icsFeed("BEGIN:VEVENT", "UID:rd2", "SUMMARY:Workshop",

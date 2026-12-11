@@ -164,7 +164,7 @@ var unknownZones sync.Map
 func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 	// Times are read after parsing, so the mapper can use the feed's own VTIMEZONEs.
 	var zones map[string]*time.Location
-	cal, err := ics.ParseCalendarWithOptions(r, ics.WithTimezoneMapper(func(tzid string) *time.Location {
+	zoneFor := func(tzid string) *time.Location {
 		if loc := ics.WindowsTimezoneToIANA(tzid); loc != nil {
 			return loc
 		}
@@ -179,7 +179,8 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 			log.Printf("calendar: unknown time zone %q, using this computer's time for its events", tzid)
 		}
 		return time.Local
-	}))
+	}
+	cal, err := ics.ParseCalendarWithOptions(r, ics.WithTimezoneMapper(zoneFor))
 	if err != nil {
 		return nil, fmt.Errorf("not a valid calendar: %w", err)
 	}
@@ -297,9 +298,7 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 		} else {
 			starts = []time.Time{start}
 		}
-		if rd, err := e.GetRDates(); err == nil {
-			starts = append(starts, rd...)
-		}
+		starts = append(starts, rdates(e, start, zoneFor)...)
 		ex := map[int64]bool{}
 		if exd, err := e.GetExDates(); err == nil {
 			for _, t := range exd {
@@ -331,6 +330,40 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
 	return out, nil
+}
+
+// rdates reads an event's RDATEs. Each value is read on its own, so one this can't read
+// doesn't lose the others. A PERIOD counts from its start; a DATE is at the series' time of
+// day; a time without TZID or Z is in the series' zone.
+func rdates(e *ics.VEvent, start time.Time, zoneFor func(string) *time.Location) []time.Time {
+	var out []time.Time
+	for _, p := range e.GetProperties(ics.ComponentPropertyRdate) {
+		loc := start.Location()
+		if tz := p.ICalParameters["TZID"]; len(tz) == 1 {
+			loc = zoneFor(tz[0])
+		}
+		for _, v := range strings.Split(p.Value, ",") {
+			v, _, _ = strings.Cut(strings.TrimSpace(v), "/")
+			var t time.Time
+			var err error
+			switch {
+			case len(v) == 8:
+				t, err = time.ParseInLocation("20060102", v, start.Location())
+				if err == nil {
+					h, m, s := start.Clock()
+					t = time.Date(t.Year(), t.Month(), t.Day(), h, m, s, 0, start.Location())
+				}
+			case strings.HasSuffix(v, "Z"):
+				t, err = time.ParseInLocation("20060102T150405Z", v, time.UTC)
+			default:
+				t, err = time.ParseInLocation("20060102T150405", v, loc)
+			}
+			if err == nil {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }
 
 // vars computes the variables for a moment in time.

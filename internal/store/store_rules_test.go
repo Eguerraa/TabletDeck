@@ -40,11 +40,11 @@ func TestStateFileKeepsHashesOnly(t *testing.T) {
 		t.Error("state.json doesn't have the agent key's hash")
 	}
 	if runtime.GOOS != "windows" {
-		if fi, _ := os.Stat(filepath.Join(dir, "state.json")); fi.Mode().Perm() != 0o600 {
-			t.Errorf("state.json mode %v, want 0600", fi.Mode().Perm())
+		if fi, err := os.Stat(filepath.Join(dir, "state.json")); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("state.json: %v %v, want mode 0600", fi, err)
 		}
-		if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
-			t.Errorf("data folder mode %v, want 0700", fi.Mode().Perm())
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Errorf("data folder: %v %v, want mode 0700", fi, err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state.json.tmp")); !os.IsNotExist(err) {
@@ -228,8 +228,8 @@ func TestAdminToken(t *testing.T) {
 	}
 	p := filepath.Join(dir, "admin-token")
 	if runtime.GOOS != "windows" {
-		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
-			t.Errorf("admin-token mode %v, want 0600", fi.Mode().Perm())
+		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("admin-token: %v %v, want mode 0600", fi, err)
 		}
 	}
 	// A file someone emptied or cut short gets a new token, not a weak one.
@@ -304,8 +304,8 @@ func TestHubCertIsKept(t *testing.T) {
 		t.Errorf("valid %v to %v", cert.NotBefore, cert.NotAfter)
 	}
 	if runtime.GOOS != "windows" {
-		if fi, _ := os.Stat(filepath.Join(dir, "hub-key.pem")); fi.Mode().Perm() != 0o600 {
-			t.Errorf("hub-key.pem mode %v, want 0600", fi.Mode().Perm())
+		if fi, err := os.Stat(filepath.Join(dir, "hub-key.pem")); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("hub-key.pem: %v %v, want mode 0600", fi, err)
 		}
 	}
 }

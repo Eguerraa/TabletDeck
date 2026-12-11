@@ -110,6 +110,10 @@ func TestPairPINTries(t *testing.T) {
 		{"FD00::66", "fd00::66"},
 	} {
 		offer = p.Start()
+		wrong := "000000"
+		if offer.PIN == wrong {
+			wrong = "111111"
+		}
 		for i := 0; i < pairTriesPerAddress; i++ {
 			p.Use("", wrong, c.wrongFrom)
 		}
