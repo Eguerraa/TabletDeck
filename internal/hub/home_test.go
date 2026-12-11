@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -73,5 +74,35 @@ func TestIsUnreadApp(t *testing.T) {
 		if got := isUnreadApp(app); got != want {
 			t.Errorf("isUnreadApp(%q) = %v, want %v", app, got, want)
 		}
+	}
+}
+
+func TestHomeOpenOnlyOpensListedApps(t *testing.T) {
+	h := &Hub{}
+	h.rememberShown("pc", []protocol.Unread{{App: "Slack", Count: "3"}})
+	for _, app := range []string{
+		"Mail",                                 // an unread app, but not listed for this machine
+		`mail \..\..\Windows\System32\cmd.exe`, // a path dressed up as an unread app
+		"slack",                                // not exactly as listed
+		"Calculator",
+	} {
+		if err := h.homeOpen(context.Background(), "pc", app); err == nil || err.Error() != "not an app from the unread list" {
+			t.Errorf("%q: got %v, want it refused", app, err)
+		}
+	}
+	if err := h.homeOpen(context.Background(), "mac", "Slack"); err == nil {
+		t.Error("an app listed for one machine was opened on another")
+	}
+	// What was listed is what's remembered, exactly.
+	h.home.mu.Lock()
+	got := h.home.shown["pc"]
+	h.home.mu.Unlock()
+	if len(got) != 1 || got[0] != "Slack" {
+		t.Errorf("remembered %q, want [Slack]", got)
+	}
+	// A path is refused even if it were listed.
+	h.rememberShown("pc", []protocol.Unread{{App: `Mail\..\x.exe`}})
+	if err := h.homeOpen(context.Background(), "pc", `Mail\..\x.exe`); err == nil {
+		t.Error("a name with a path separator was accepted")
 	}
 }

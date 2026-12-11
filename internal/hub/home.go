@@ -34,6 +34,7 @@ type homeState struct {
 	arts    map[string]artEntry  // covers fetched from the music services, by URL
 	lookups map[string]lookup    // Music covers found on iTunes Search, by artist and title
 	now     map[string]*nowEntry // each machine's last "now playing" answer, by machine id
+	shown   map[string][]string  // the unread apps last shown for each machine: the only ones a tablet may open
 }
 
 type artEntry struct {
@@ -389,6 +390,7 @@ func (h *Hub) Home(ctx context.Context, machine, haveArt string, haveIcons []str
 		if json.Unmarshal(res, &np) == nil {
 			out.Volume, np.Volume = np.Volume, nil
 			out.Unread = h.unread(ctx, machine, np.Badges, haveIcons)
+			h.rememberShown(machine, out.Unread)
 			np.Badges = nil
 		}
 		if np.State != "" {
@@ -576,10 +578,30 @@ func (h *Hub) appIconURL(ctx context.Context, machine, app string) string {
 	return d
 }
 
-// homeOpen opens an app from the Dashboard's unread list. Only those apps can be opened this
-// way, so the tablet can't start anything else.
+// rememberShown keeps the names of the unread apps a machine's Dashboard just listed.
+func (h *Hub) rememberShown(machine string, us []protocol.Unread) {
+	names := make([]string, 0, len(us))
+	for _, u := range us {
+		names = append(names, u.App)
+	}
+	h.home.mu.Lock()
+	defer h.home.mu.Unlock()
+	if h.home.shown == nil {
+		h.home.shown = map[string][]string{}
+	}
+	h.home.shown[machine] = names
+}
+
+// homeOpen opens an app from the Dashboard's unread list. The tablet sends a name, and only a
+// name the hub itself listed for that machine is opened, exactly as listed: anything else
+// (another app, or a path that some systems would run as a program) is refused.
 func (h *Hub) homeOpen(ctx context.Context, machine, app string) error {
-	if !isUnreadApp(app) {
+	h.home.mu.Lock()
+	// A name with a path separator is never an app from the Dock; on Windows it would be run as
+	// a program, so it's refused whatever the list says.
+	ok := isUnreadApp(app) && !strings.ContainsAny(app, `\/`) && slices.Contains(h.home.shown[machine], app)
+	h.home.mu.Unlock()
+	if !ok {
 		return errors.New("not an app from the unread list")
 	}
 	_, err := h.Call(ctx, machine, protocol.MethodAction, protocol.ActionParams{Action: protocol.Action{Type: "open_app", App: app}})
