@@ -2,7 +2,13 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
-## Unreleased
+## 2026.12.4
+
+### Security
+- `open_path` ran programs, scripts, shortcuts, aliases, installers and files on network shares, and `open_app` or a hotkey's app given as a path started that program, without `allowShell`. Without `allowShell`, `open_path` now opens only folders and known document, media and archive types, by full path or `~/`, and apps open by name. If a button opens a program by its path, turn on `allowShell` for that computer or use the app's name. (GHSA-863x-gq25-hmpx)
+
+### Tablet
+- Full screen on iPhone. Safari on iPhone can't put a web page in full screen, so the button now says how to add TabletDeck to the Home Screen, where it opens without Safari's bars. The Home Screen copy needs pairing once more, with the PIN. On older iPads the button now works too. Banners and messages stay clear of the iPhone's clock and home bar.
 
 ### Install
 - `scripts/autostart.sh install` on a Mac without Go or the Xcode command line tools now says what's missing and points to the ready-made app, instead of stopping at `go: command not found`.
