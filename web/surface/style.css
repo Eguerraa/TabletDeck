@@ -496,6 +496,18 @@ body:has(main.home-only) .bar { border-bottom-color: transparent; }
   .wx-h .rain { display: none; } .wx-h svg { width: 20px; height: 20px; }
   .h-day { margin-top: 12px; } .h-date { margin-top: 6px; font-size: 16px; }
 }
+/* phones in landscape: the Dashboard doesn't fit in one screen, so it scrolls. Clock, next meeting
+   and music fill the first screen, each row as tall as its content; weather and the agenda follow
+   below, the agenda across two columns. The cover is left out: at this height it would get no room. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .home { grid-template-rows: max-content max-content; grid-template-areas: "clock next music" "weather agenda agenda"; overflow-y: auto; }
+  .h-music { border-bottom: 1px solid var(--line); gap: 8px; }
+  .h-agenda { border-right: 0; }
+  .np-art { display: none; }
+  .np-btn { width: 48px; height: 48px; } .np-btn.play { width: 60px; height: 60px; }
+  .np-note:empty { display: none; }
+  .h-day { margin-top: 10px; } .h-unread { margin-top: 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

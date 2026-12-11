@@ -2,6 +2,11 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Dashboard
+- On a phone in landscape, the weather and the agenda were squeezed into a thin strip at the bottom, and the volume row was cut off. The Dashboard now scrolls there: the clock, the next meeting and the music fill the first screen, and the weather and the agenda (across two columns) follow below. Tablets and portrait are unchanged.
+
 ## 2026.12.3
 
 ### Security

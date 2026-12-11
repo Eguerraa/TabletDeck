@@ -15,6 +15,8 @@ The Dashboard is the first tab in the tablet's top bar. It is meant to sit on th
 
 The background is black with a slow-moving glow behind the content. Its colours come from the cover art or video frame that's playing, or from the weather and the time of day when nothing is. When the song changes, the title fades to the new one and the old cover stays, dimmed, until the new cover arrives and fades in over it; the colours change once, along with it. For a YouTube video the colours come from the video's current frame: they change when a new video starts, then follow the picture once a minute while it plays, so a long video with changing scenes shifts colour without the page pulsing on every frame.
 
+On a phone in landscape the Dashboard doesn't fit in one screen, so it scrolls: the clock, the next meeting and the music come first, and the weather and the agenda are below them. The cover art is left out there to leave room for the music controls.
+
 The screensaver stays off while the Dashboard is showing. To make it the view a tablet opens with, choose it under General → Layout in the admin page.
 
 ## Calendar
