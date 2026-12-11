@@ -68,6 +68,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .views button.active { color: var(--text); }
 .views button.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 4px; height: 2px; background: var(--acc); }
 .icon-btn { border: 1px solid var(--line); background: none; width: 44px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--text); }
+.icon-btn[hidden] { display: none; }
 .icon-btn:active { background: var(--raise-2); }
 .icon-btn svg, .btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -222,7 +223,7 @@ main.dash-only .dash.all { grid-template-columns: repeat(auto-fill, minmax(330px
 .pair .err { color: var(--bad); min-height: 1em; }
 .pair .hint { font-size: 13px; }
 .pair .alt { background: none; color: var(--muted); border: 1px solid var(--line-2); }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 12px); background: var(--raise-2); border: 1px solid var(--line-2); padding: 11px 18px; border-radius: 999px; opacity: 0; transition: opacity .2s, transform .2s var(--ease); pointer-events: none; max-width: 80vw; z-index: 60; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 12px); background: var(--raise-2); border: 1px solid var(--line-2); padding: 11px 18px; border-radius: 18px; text-align: center; opacity: 0; transition: opacity .2s, transform .2s var(--ease); pointer-events: none; max-width: 80vw; z-index: 60; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .dash::-webkit-scrollbar, .grid::-webkit-scrollbar, .pages::-webkit-scrollbar { display: none; }
 .grid, .pages { scrollbar-width: none; }

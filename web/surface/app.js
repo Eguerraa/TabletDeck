@@ -186,9 +186,23 @@
     if (v) { setView(v); store.set('td-view', v); }
   });
   setView(store.get('td-view') || 'split');
+  // iPhone Safari has no full screen for web pages (iPad has the webkit- one). There the only way
+  // is a Home Screen web app, which opens without Safari's bars, so the button explains that. A
+  // Home Screen app keeps its own storage, so it asks for a new pairing the first time.
+  const docEl = document.documentElement;
+  const canFullscreen = !!(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+  const homeScreenApp = navigator.standalone === true ||
+    matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  if (homeScreenApp && !canFullscreen) $('#fullscreen').hidden = true;
   $('#fullscreen').addEventListener('click', () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } else if (canFullscreen) {
+      const p = (docEl.requestFullscreen || docEl.webkitRequestFullscreen).call(docEl);
+      p?.catch?.(() => {});
+    } else {
+      toast('For full screen on iPhone: tap Share, then Add to Home Screen, and open TabletDeck from there. You pair it once more.', 9000);
+    }
   });
 
   // ---------- machines ----------
@@ -526,9 +540,9 @@
   setInterval(renderDash, 15000); // keeps the clock fresh
 
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms = 3500) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
   // ---------- alert banners ----------
