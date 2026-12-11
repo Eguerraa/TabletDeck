@@ -2,6 +2,12 @@
 
 Notable changes, newest first. Versions are dates: `2026.12.1` is the first release of December 2026. A release's notes on GitHub come from its section here, so when making one, rename **Unreleased** to the version number.
 
+## Unreleased
+
+### Calendar
+- Extra dates added to a meeting series (RDATE) now show up. They were left out, and so was every date after the first of a meeting set up only with a list of dates.
+- When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
+
 ## 2026.12.5
 
 ### Security

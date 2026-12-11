@@ -158,8 +158,9 @@ func fetchMeetings(ctx context.Context, url string, from, to time.Time) ([]meeti
 var unknownZones sync.Map
 
 // parseMeetings expands an ICS feed into meetings that overlap [from, to].
-// It handles time zones (including Windows names from Outlook), RRULE, EXDATE,
-// moved single occurrences (RECURRENCE-ID) and skips all-day and cancelled events.
+// It handles time zones (including Windows names from Outlook), RRULE, RDATE, EXDATE,
+// moved occurrences (RECURRENCE-ID, with RANGE=THISANDFUTURE) and skips all-day and
+// cancelled events.
 func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 	// Times are read after parsing, so the mapper can use the feed's own VTIMEZONEs.
 	var zones map[string]*time.Location
@@ -188,6 +189,16 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 		at  int64
 	}
 	moved := map[key]bool{}
+	// A RANGE=THISANDFUTURE override changes its occurrence and every later one: they move by
+	// the same amount and take the override's length, title and links (RFC 5545 3.8.4.4).
+	type future struct {
+		rid   time.Time
+		shift time.Duration
+		dur   time.Duration
+		e     *ics.VEvent
+		hide  bool // cancelled or all-day from here on
+	}
+	futures := map[string][]future{}
 	var out []meeting
 	events := cal.Events()
 
@@ -223,20 +234,32 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 		if err != nil {
 			continue
 		}
-		moved[key{text(e, ics.ComponentPropertyUniqueId), rid.Unix()}] = true
-		if allDay(e) || strings.EqualFold(text(e, ics.ComponentPropertyStatus), "CANCELLED") {
-			continue
-		}
+		uid := text(e, ics.ComponentPropertyUniqueId)
+		moved[key{uid, rid.Unix()}] = true
+		hide := allDay(e) || strings.EqualFold(text(e, ics.ComponentPropertyStatus), "CANCELLED")
 		s, err1 := e.GetStartAt()
 		en, err2 := e.GetEndAt()
-		if err1 == nil {
-			if err2 != nil || !en.After(s) {
-				en = s.Add(30 * time.Minute)
-			}
-			if overlaps(s, en) {
-				out = append(out, build(e, s, en))
+		if err1 == nil && (err2 != nil || !en.After(s)) {
+			en = s.Add(30 * time.Minute)
+		}
+		if p := e.GetProperty(ics.ComponentPropertyRecurrenceId); p != nil {
+			if r := p.ICalParameters["RANGE"]; len(r) > 0 && strings.EqualFold(r[0], "THISANDFUTURE") && (hide || err1 == nil) {
+				f := future{rid: rid, e: e, hide: hide}
+				if !hide {
+					f.shift, f.dur = s.Sub(rid), en.Sub(s)
+				}
+				futures[uid] = append(futures[uid], f)
 			}
 		}
+		if hide || err1 != nil {
+			continue
+		}
+		if overlaps(s, en) {
+			out = append(out, build(e, s, en))
+		}
+	}
+	for _, fs := range futures {
+		sort.Slice(fs, func(i, j int) bool { return fs[i].rid.Before(fs[j].rid) })
 	}
 	for _, e := range events {
 		if _, err := e.GetRecurrenceID(); err == nil || allDay(e) || strings.EqualFold(text(e, ics.ComponentPropertyStatus), "CANCELLED") {
@@ -252,21 +275,30 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 		}
 		dur := end.Sub(start)
 		uid := text(e, ics.ComponentPropertyUniqueId)
-		rr := e.GetProperty(ics.ComponentPropertyRrule)
-		if rr == nil {
-			if overlaps(start, end) && !moved[key{uid, start.Unix()}] {
-				out = append(out, build(e, start, end))
+		fs := futures[uid]
+		// How far a THISANDFUTURE override can move an occurrence into the window: a later
+		// one from before it, an earlier one from after it.
+		var pad time.Duration
+		for _, f := range fs {
+			pad = max(pad, f.shift+f.dur, -f.shift)
+		}
+		var starts []time.Time
+		if rr := e.GetProperty(ics.ComponentPropertyRrule); rr != nil {
+			opt, err := rrule.StrToROptionInLocation(rr.Value, start.Location())
+			if err != nil {
+				continue
 			}
-			continue
+			opt.Dtstart = start
+			rule, err := rrule.NewRRule(*opt)
+			if err != nil {
+				continue
+			}
+			starts = rule.Between(from.Add(-dur-pad), to.Add(pad), true)
+		} else {
+			starts = []time.Time{start}
 		}
-		opt, err := rrule.StrToROptionInLocation(rr.Value, start.Location())
-		if err != nil {
-			continue
-		}
-		opt.Dtstart = start
-		rule, err := rrule.NewRRule(*opt)
-		if err != nil {
-			continue
+		if rd, err := e.GetRDates(); err == nil {
+			starts = append(starts, rd...)
 		}
 		ex := map[int64]bool{}
 		if exd, err := e.GetExDates(); err == nil {
@@ -274,11 +306,27 @@ func parseMeetings(r io.Reader, from, to time.Time) ([]meeting, error) {
 				ex[t.Unix()] = true
 			}
 		}
-		for _, s := range rule.Between(from.Add(-dur), to, true) {
-			if ex[s.Unix()] || moved[key{uid, s.Unix()}] {
+		seen := map[int64]bool{}
+		for _, s := range starts {
+			if ex[s.Unix()] || moved[key{uid, s.Unix()}] || seen[s.Unix()] {
 				continue
 			}
-			out = append(out, build(e, s, s.Add(dur)))
+			seen[s.Unix()] = true
+			src, ns, ne := e, s, s.Add(dur)
+			for i := len(fs) - 1; i >= 0; i-- {
+				if f := fs[i]; f.rid.Before(s) {
+					if f.hide {
+						src = nil
+					} else {
+						src, ns = f.e, s.Add(f.shift)
+						ne = ns.Add(f.dur)
+					}
+					break
+				}
+			}
+			if src != nil && overlaps(ns, ne) {
+				out = append(out, build(src, ns, ne))
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
