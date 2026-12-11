@@ -230,3 +230,30 @@ func TestRemovedAgentLeavesNoVariables(t *testing.T) {
 		t.Error("the Dashboard still caches the removed agent's music")
 	}
 }
+
+// The connection cleanup of an agent that was removed while it was still sending clears the
+// values it wrote after the removal (#29).
+func TestLateCleanupOfRemovedAgent(t *testing.T) {
+	h, st := testHub(t)
+	rec, key, err := st.AddAgent("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(h.handleAgent))
+	defer srv.Close()
+	a := dialAgent(t, srv.URL, rec.ID, key)
+	waitFor(t, "connection", func() bool { h.mu.RLock(); defer h.mu.RUnlock(); return h.machines[rec.ID] != nil })
+	h.mu.Lock()
+	m := h.machines[rec.ID]
+	delete(h.machines, rec.ID) // removed, but the connection hasn't closed yet
+	h.mu.Unlock()
+	st.RemoveAgent(rec.ID)
+	h.Vars.SetAll(varKey("pc"), map[string]any{"online": true, "cpu": 12.0}) // a late stats message
+	a.CloseNow()
+	select {
+	case <-m.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cleanup never ran")
+	}
+	waitFor(t, "values cleared", func() bool { _, ok := h.Vars.Get(varKey("pc") + ".cpu"); return !ok })
+}

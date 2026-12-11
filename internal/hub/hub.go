@@ -79,7 +79,7 @@ func New(cfg *config.Watcher, st *store.Store, guard *netguard.Guard, dataDir, f
 		surfaces: map[*surface]bool{},
 	}
 	h.home.covers = bgCache{timeout: 8 * time.Second, failFor: 5 * time.Minute, max: 16} // a few machines' covers
-	h.home.icons = bgCache{timeout: 5 * time.Second, failFor: 5 * time.Minute, max: 200}
+	h.home.icons = bgCache{timeout: 5 * time.Second, failFor: time.Minute, max: 200}
 	h.machines[LocalID] = &Machine{Info: protocol.MachineInfo{ID: LocalID, Name: h.Local.Name(), OS: h.Local.Hello().OS, Online: true, Local: true}}
 	h.Vars = vars.New(h.recomputeStates)
 	if sec, err := integrations.OpenSecrets(dataDir); err == nil {
@@ -239,14 +239,9 @@ func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (j
 	if err != nil {
 		return nil, err
 	}
-	// 30 s unless the caller set its own deadline (the first calendar read waits on a
-	// permission prompt and asks for longer).
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, callTimeout)
-		defer cancel()
-	}
 	if machineID == LocalID {
+		// No default deadline here: the hub's own agent enforces each action's own limit
+		// (a script's or a shortcut's can be minutes), so only the caller's ctx applies.
 		return h.callLocal(ctx, method, pb)
 	}
 	h.mu.Lock()
@@ -269,6 +264,13 @@ func (h *Hub) Call(ctx context.Context, machineID, method string, params any) (j
 	b, _ := protocol.Marshal(protocol.TypeCall, id, "", protocol.CallData{Method: method, Params: pb})
 	if !send(b) {
 		return nil, errors.New("that machine is not responding")
+	}
+	// 30 s unless the caller set its own deadline (the first calendar read waits on a
+	// permission prompt and asks for longer).
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+		defer cancel()
 	}
 	select {
 	case env := <-ch:
@@ -306,6 +308,7 @@ func (h *Hub) callLocal(ctx context.Context, method string, params json.RawMessa
 	case r := <-done:
 		return r.res, r.err
 	case <-ctx.Done():
+		log.Printf("local %s abandoned: %v (it keeps running to its own time limit)", method, ctx.Err())
 		return nil, errors.New("the machine did not answer in time")
 	}
 }

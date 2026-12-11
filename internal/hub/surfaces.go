@@ -53,7 +53,8 @@ func (s *surface) reply(ctx context.Context, b []byte) {
 	}
 }
 
-// maxSurfaceRequests is how many requests from one tablet run at once. Further ones wait.
+// maxSurfaceRequests is how many requests from one tablet run at once. Further ones are
+// answered "busy" straight away.
 const maxSurfaceRequests = 8
 
 func (h *Hub) broadcast(b []byte) {
@@ -219,10 +220,17 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		// When the tablet already has maxSurfaceRequests running, answer "busy" at once rather
+		// than stop reading: the connection's pongs are only seen while it reads.
 		select {
 		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return
+		default:
+			if req.ID != "" {
+				if b, err := json.Marshal(protocol.Envelope{Type: protocol.TypeResult, ID: req.ID, Error: "busy: too many requests at once, try again"}); err == nil {
+					s.send(b)
+				}
+			}
+			continue
 		}
 		go func() {
 			defer func() { <-slots }()
