@@ -255,3 +255,42 @@ func TestBadStateFileIgnored(t *testing.T) {
 		t.Fatalf("firing: %v", f)
 	}
 }
+
+// After a restart the variables aren't there until the integrations publish them. An alert
+// that was firing waits longer for them before it counts as over, so a slow network after a
+// reboot doesn't send a false "back to normal" (#63).
+func TestRestoredAlertWaitsLongerForItsVariable(t *testing.T) {
+	oldMissing, oldStartup := missingGrace, startupGrace
+	missingGrace, startupGrace = 20*time.Millisecond, 200*time.Millisecond
+	defer func() { missingGrace, startupGrace = oldMissing, oldStartup }()
+	dir := t.TempDir()
+	sec, _ := integrations.OpenSecrets(dir)
+	cfg := &config.Alerts{
+		Destinations: []config.AlertDestination{{ID: "tab", Type: "tablet"}},
+		Rules:        []config.AlertRule{{ID: "nas", Name: "NAS down", When: "checks.nas.up == false", Resolved: true, Message: "down"}},
+	}
+	v := vars.New(nil)
+	v.SetAll("checks.nas", map[string]any{"up": false})
+	New(dir, v, sec, func() *config.Alerts { return cfg }, func(Event) {}).Evaluate()
+
+	var mu sync.Mutex
+	var got []Event
+	e := New(dir, vars.New(nil), sec, func() *config.Alerts { return cfg }, func(ev Event) { mu.Lock(); got = append(got, ev); mu.Unlock() })
+	e.Evaluate()
+	time.Sleep(60 * time.Millisecond) // past missingGrace, within startupGrace
+	e.Evaluate()
+	if len(e.Firing()) != 1 {
+		t.Fatal("a restored alert ended before its variable had a chance to come back")
+	}
+	time.Sleep(200 * time.Millisecond)
+	e.Evaluate()
+	if len(e.Firing()) != 0 {
+		t.Fatal("a restored alert whose variable never returns should still end")
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || got[0].State != "resolved" {
+		t.Fatalf("events: %+v", got)
+	}
+}

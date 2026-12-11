@@ -5,7 +5,7 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 ## Unreleased
 
 ### Alerts
-- Restarting the hub no longer sends every alert that is still true a second time. The hub now remembers which alerts are firing, and when each was last sent, in `alerts-state.json` in its data folder. An alert that cleared while the hub was off sends its "back to normal" message after the restart. (#63)
+- Restarting the hub no longer sends every alert that is still true a second time. The hub now remembers which alerts are firing, and when each was last sent, in `alerts-state.json` in its data folder. An alert that cleared while the hub was off sends its "back to normal" message after the restart. While the hub waits for the network after a reboot, an alert that was firing gives its value 10 more minutes to come back before it counts as over. (#63)
 
 ## 2026.12.5
 
