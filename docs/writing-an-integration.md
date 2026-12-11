@@ -44,8 +44,11 @@ type Spec struct {
 	Actions     []ActionSpec       // what buttons can call
 	Variables   []string           // documentation only: names without the "<id>." prefix
 	New         func() Integration // returns a fresh, unstarted instance
+	Check       func(json.RawMessage) error // optional: refuses bad settings when the admin page saves
 }
 ```
+
+`Check` is for problems the form can't catch on its own, such as two list items that would publish the same variables. Its error is shown in the admin page and the config isn't saved. A `hub.json` edited by hand skips it, so `Run` should still cope with such settings.
 
 `Type` ends up in users' config files, so treat it like an API name. `New` is called every time the hub starts or restarts the instance. Return a new value each time and don't share state between instances.
 
