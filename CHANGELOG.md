@@ -4,6 +4,11 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 
 ## Unreleased
 
+### Calendar
+- Extra dates added to a meeting series (RDATE) now show up. They were left out, and so was every date after the first of a meeting set up only with a list of dates.
+- When one meeting of a series is moved with "this and all following" (RANGE=THISANDFUTURE), the later meetings now move too and take the new title. Before, only that one meeting moved.
+- Deleted meetings in a series no longer come back when the feed lists a deleted date in a form the hub couldn't read. One such date used to bring back every deleted meeting in that series.
+
 ### Alerts
 - Restarting the hub no longer sends every alert that is still true a second time. The hub now remembers which alerts are firing, and when each was last sent, in `alerts-state.json` in its data folder. An alert that cleared while the hub was off sends its "back to normal" message after the restart. While the hub waits for the network after a reboot, an alert that was firing gives its value 10 more minutes to come back before it counts as over. (#63)
 
