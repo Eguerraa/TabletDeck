@@ -14,7 +14,7 @@ The hub reads the file given with `--config` (default: `hub.json` in the folder 
 How the file is handled:
 
 - **First run.** If the file does not exist, the hub writes it from [internal/config/starter.json](../internal/config/starter.json): sample pages, the eight Monitoring cards and the Dashboard as the default view.
-- **Admin page.** The admin page (`http://127.0.0.1:4787/admin/`) writes the whole file when you save. It rejects unknown keys, and because it writes the file from the parsed config, any key the hub does not know is dropped. A hand-edited file with an unknown key still loads; the key is ignored.
+- **Admin page.** The admin page (opened from the TabletDeck app, or with `tabletdeck admin`) writes the whole file when you save. It rejects unknown keys, and because it writes the file from the parsed config, any key the hub does not know is dropped. A hand-edited file with an unknown key still loads; the key is ignored.
 - **Hot reload.** The hub checks the file once a second and reloads it when it changes. Tablets get the new pages straight away. Changes to `port`, `agentPort` and `host` need a hub restart.
 - **Broken file.** After every successful load the hub copies the file to `.hub.json.last-good` in the same folder. If `hub.json` fails to load at startup, the hub starts with that copy and logs an error. If it fails on a reload, the hub keeps the running config and logs `config not reloaded`.
 

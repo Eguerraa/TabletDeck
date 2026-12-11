@@ -56,7 +56,7 @@ PL
     done
     launchctl bootstrap "gui/$(id -u)" "$PLIST"
     sleep 1
-    echo "Installed. Admin page: http://127.0.0.1:$( [ -f "$DIR/hub.json" ] && python3 -c "import json;print(json.load(open('$DIR/hub.json')).get('port',4787))" || echo 4787)/admin/"
+    echo "Installed. Open the admin page with: $BIN admin --open"
     echo "Log: $LOG"
     ;;
   uninstall)

@@ -52,7 +52,7 @@ This builds `TabletDeck.app` and installs it in /Applications. (`--release` buil
 
 ## Pair a tablet
 
-1. Open <http://127.0.0.1:4787/admin/> on the hub machine. The admin page refuses connections from anywhere else.
+1. Open the admin page on the hub machine: from the TabletDeck app, or with `tabletdeck admin --open` from a source checkout. It refuses connections from anywhere else, and needs the admin link the app and that command give you.
 2. Click **Pair a device**. A QR code and a 6-digit PIN appear, valid for 5 minutes.
 3. Scan the QR code with the tablet, or open `http://<hub address>:4787` on the tablet and type the PIN.
 

@@ -115,7 +115,7 @@ systemctl --user enable --now tabletdeck-hub
 loginctl enable-linger "$USER"     # keep it running when you're logged out
 ```
 
-The hub keeps its configuration in `~/.config/tabletdeck/hub.json`. The admin page only answers on the machine itself (`http://127.0.0.1:4787/admin/`); on a machine without a screen, reach it with `ssh -L 4787:127.0.0.1:4787 <machine>` and open the same address on your computer. On Linux, the Dashboard's calendar comes from a Mac agent or from calendar links, and music and mirroring aren't available yet.
+The hub keeps its configuration in `~/.config/tabletdeck/hub.json`. The admin page only answers on the machine itself. On a machine without a screen, run `tabletdeck admin` there for its link, forward the port with `ssh -L 4787:127.0.0.1:4787 <machine>`, and open that link on your computer. On Linux, the Dashboard's calendar comes from a Mac agent or from calendar links, and music and mirroring aren't available yet.
 
 **Updating:** replace `~/.local/bin/tabletdeck` and run `systemctl --user restart tabletdeck-agent` (or `tabletdeck-hub`).
 

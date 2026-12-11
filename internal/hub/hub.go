@@ -48,6 +48,9 @@ type Hub struct {
 	DataDir     string
 	Local       *agent.Agent
 	Fingerprint string
+	AdminToken  string // the admin page's secret (store.AdminToken); "" turns the check off, for tests
+
+	adminSessions adminSessions
 
 	mu       sync.RWMutex
 	machines map[string]*Machine

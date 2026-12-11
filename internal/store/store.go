@@ -14,6 +14,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -198,3 +199,23 @@ func (s *Store) RemoveAgent(id string) bool {
 	}
 	return false
 }
+
+// AdminToken returns the secret the admin page needs, kept in admin-token in the data folder
+// (readable only by this user). The desktop app and `tabletdeck admin` read it from
+// hub-info.json; a program or a browser on this machine without it can't use the admin page.
+func AdminToken(dataDir string) (string, error) {
+	p := filepath.Join(dataDir, "admin-token")
+	if b, err := os.ReadFile(p); err == nil {
+		if t := strings.TrimSpace(string(b)); len(t) >= 32 {
+			return t, nil
+		}
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return "", err
+	}
+	t := RandomToken(32)
+	return t, os.WriteFile(p, []byte(t+"\n"), 0o600)
+}
+
+// SameToken compares two secrets in constant time.
+func SameToken(a, b string) bool { return a != "" && equalHash(a, b) }

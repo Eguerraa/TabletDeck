@@ -8,6 +8,7 @@ TabletDeck is built for a home or office network. It never opens ports on the ro
 - Public addresses are refused unless `"allowPublic": true`.
 - The check runs as soon as a connection is accepted, before anything is read, and refused attempts are logged.
 - Loopback always works. The admin page only answers on `127.0.0.1` from the machine itself, so a wrong network setting can't lock you out.
+- Being on the machine isn't enough for the admin page: it also needs the admin token, a random secret in `admin-token` in the hub's data folder, readable only by your user. The desktop app opens the page with it, and `tabletdeck admin` prints a link with it. Other programs and other users on the same computer, and the tablet browser (which runs on it), get a page that says how to open it instead.
 
 ## Tablets
 
@@ -26,6 +27,7 @@ TabletDeck is built for a home or office network. It never opens ports on the ro
 ## What the tablet can do
 
 - It can only trigger buttons that exist in the configuration. Nothing it sends is run as a command.
+- Mirroring is the exception: with `allowMirror` on, a computer's screen and windows show on the tablet, and the tablet can click and type in them, much like a remote desktop. Turn it on only for computers you'd be happy to control from the tablet.
 - `shell` actions run an argument list directly, with no shell, so there is no command injection through arguments. `script` actions only run files from the scripts folder.
 - Integration secrets and meeting links stay on the hub. The tablet gets values to display and IDs to press.
 

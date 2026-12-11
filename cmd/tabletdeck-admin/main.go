@@ -40,16 +40,41 @@ func dataDir() string {
 	return filepath.Join(dir, "tabletdeck")
 }
 
-// adminURL reads the address the hub wrote at startup (hub-info.json in its data folder).
-func adminURL() string {
+// hubInfo is what the hub wrote at startup (hub-info.json in its data folder): the admin
+// page's address and the token it needs.
+func hubInfo() (url, token string) {
 	var info struct {
-		AdminURL string `json:"adminUrl"`
+		AdminURL   string `json:"adminUrl"`
+		AdminToken string `json:"adminToken"`
 	}
 	if b, err := os.ReadFile(filepath.Join(dataDir(), "hub-info.json")); err == nil &&
 		json.Unmarshal(b, &info) == nil && info.AdminURL != "" {
-		return info.AdminURL
+		return info.AdminURL, info.AdminToken
 	}
-	return "http://127.0.0.1:4787/admin/"
+	return "http://127.0.0.1:4787/admin/", ""
+}
+
+func adminURL() string { u, _ := hubInfo(); return u }
+
+// hubPID is the running hub's process id from hub-info.json, 0 if unknown. A new one means the
+// hub restarted, and the admin page's session cookie with it.
+func hubPID() int {
+	var info struct {
+		PID int `json:"pid"`
+	}
+	if b, err := os.ReadFile(filepath.Join(dataDir(), "hub-info.json")); err == nil {
+		_ = json.Unmarshal(b, &info)
+	}
+	return info.PID
+}
+
+// adminLink opens the admin page with the token, which the hub swaps for a cookie.
+func adminLink(fragment string) string {
+	u, t := hubInfo()
+	if t != "" {
+		u += "?t=" + t
+	}
+	return u + fragment
 }
 
 type hubStatus struct {
@@ -61,7 +86,11 @@ type hubStatus struct {
 
 func fetchStatus(url string) (*hubStatus, bool) {
 	c := http.Client{Timeout: 2 * time.Second}
-	resp, err := c.Get(url + "api/status")
+	req, _ := http.NewRequest("GET", url+"api/status", nil)
+	if _, t := hubInfo(); t != "" {
+		req.Header.Set("X-TabletDeck-Admin", t)
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, false
 	}
@@ -158,7 +187,7 @@ func main() {
 		}
 		url = adminURL()
 		if hubUp(url) {
-			w.Navigate(url + fragment)
+			w.Navigate(adminLink(fragment))
 			showingAdmin, showingAgent = true, false
 		} else if !showingAdmin {
 			w.SetHtml(offlinePage)
@@ -251,6 +280,7 @@ func main() {
 
 	// Tray status, and switch the window to the admin page once the hub is up.
 	go func() {
+		lastPID := 0
 		for {
 			if getRole() == roleAgent {
 				hub, _, _, connected, _ := agentStatus()
@@ -265,6 +295,18 @@ func main() {
 				continue
 			}
 			s, ok := fetchStatus(adminURL())
+			if pid := hubPID(); ok && pid != 0 && pid != lastPID {
+				// The hub restarted: its admin sessions are gone, so open the page again with the
+				// token (keeping whatever the window shows otherwise).
+				if lastPID != 0 && showingAdmin {
+					w.Dispatch(func() {
+						if showingAdmin {
+							w.Navigate(adminLink(""))
+						}
+					})
+				}
+				lastPID = pid
+			}
 			if ok {
 				online := 1 // this machine
 				for _, a := range s.Agents {

@@ -68,6 +68,8 @@ The admin page has no listener of its own. It is served by the surface listener 
 - rejects any request whose `Host` header is not `127.0.0.1`, `localhost` or `::1`, which blocks DNS-rebinding pages in a local browser;
 - requires an `X-TabletDeck: 1` header on every non-GET request, which a cross-site form cannot send.
 
+Behind that, `adminGate` requires the admin token, so other programs and users on the same machine (and the tablet browser, which runs there) can't use the admin page. The hub keeps the token in `admin-token` in its data folder (mode 0600) and writes it to `hub-info.json` next to the admin address. The desktop app opens `/admin/?t=TOKEN`; the hub checks it, sets an `HttpOnly`, `SameSite=Strict` cookie for `/admin/` and redirects to the address without the token. `tabletdeck admin` prints the same link, and `tabletdeck pair` sends the token in an `X-TabletDeck-Admin` header. Without it, API calls get 401 and the page explains how to open it.
+
 Every response from the surface listener carries `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and a Content-Security-Policy that only allows content from the hub itself, plus `data:` images.
 
 ## Network guard

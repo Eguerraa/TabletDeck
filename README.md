@@ -56,7 +56,7 @@ This builds everything into `bin/`, signs it, and installs a LaunchAgent so the 
 
 Then:
 
-1. Open the admin page on the Mac: <http://127.0.0.1:4787/admin/>.
+1. Open the admin page on the Mac: from the TabletDeck app, or with `bin/tabletdeck admin --open` in a source checkout.
 2. Click **Pair a device** and scan the QR code with the tablet, or open the address on the tablet and type the PIN.
 3. On the tablet, add the page to the home screen (Chrome: ⋮ → Add to Home screen) or use a kiosk browser such as Fully Kiosk Browser.
 

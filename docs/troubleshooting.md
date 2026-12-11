@@ -36,7 +36,11 @@ The dot next to the title turns grey while the tablet has no connection to the h
 
 ## "The admin page only opens on the hub machine itself"
 
-That's on purpose. Open <http://127.0.0.1:4787/admin/> on the Mac that runs the hub, or use the Mac app.
+That's on purpose. Open it on the computer that runs the hub, from the TabletDeck app or with `tabletdeck admin --open`.
+
+## "Open the admin page from the TabletDeck app"
+
+The admin page needs the admin token as well as being on the hub's computer, so a bookmark to `http://127.0.0.1:4787/admin/` shows this message. Open it from the app, or run `tabletdeck admin --open` for a link that works. If the TabletDeck app says the hub isn't running while it is, the app is older than the hub: update both.
 
 ## A permission keeps switching itself off
 

@@ -18,8 +18,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -50,6 +52,8 @@ func main() {
 		}
 	case "pair":
 		runPair(os.Args[2:])
+	case "admin":
+		runAdmin(os.Args[2:])
 	case "version":
 		fmt.Println("tabletdeck", version)
 	default:
@@ -62,7 +66,8 @@ func usage() {
   tabletdeck hub   [--config hub.json] [--data DIR] [--log FILE]
   tabletdeck agent [--data DIR] [--log FILE]
   tabletdeck agent enroll --hub HOST:PORT --code CODE --fingerprint sha256:... [--name NAME] [--data DIR]
-  tabletdeck pair  [--config hub.json]
+  tabletdeck pair  [--config hub.json] [--data DIR]
+  tabletdeck admin [--data DIR] [--open]                   print (or open) the admin page's link
   tabletdeck version`)
 	os.Exit(2)
 }
@@ -121,20 +126,25 @@ func runHub(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	adminToken, err := store.AdminToken(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
 	h := hub.New(cfg, st, netguard.NewGuard(policy), *dataDir, fp)
+	h.AdminToken = adminToken
 	ctx := signalContext()
 	h.Run(ctx)
 
 	c := cfg.Get()
 	log.Printf("TabletDeck hub %s; data in %s", version, *dataDir)
 	log.Printf("allowed networks: %s", policy)
-	log.Printf("admin page (this machine only): http://127.0.0.1:%d/admin/", c.Port)
+	log.Printf("admin page (this machine only): open it from the TabletDeck app, or run: tabletdeck admin")
 	for _, a := range netguard.LANAddresses() {
 		log.Printf("tablet UI: http://%s:%d   agents: %s:%d", a, c.Port, a, c.AgentPort)
 	}
 	log.Printf("hub certificate: %s", fp)
 	// Tell the desktop admin app where to find us.
-	info, _ := json.Marshal(map[string]any{"adminUrl": fmt.Sprintf("http://127.0.0.1:%d/admin/", c.Port), "port": c.Port, "pid": os.Getpid()})
+	info, _ := json.Marshal(map[string]any{"adminUrl": fmt.Sprintf("http://127.0.0.1:%d/admin/", c.Port), "adminToken": adminToken, "port": c.Port, "pid": os.Getpid()})
 	_ = os.WriteFile(filepath.Join(*dataDir, "hub-info.json"), info, 0o600)
 	if err := h.Serve(ctx, cert); err != nil {
 		log.Fatal(err)
@@ -180,13 +190,16 @@ func runEnroll(args []string) {
 func runPair(args []string) {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	cfgPath := fs.String("config", "hub.json", "hub config file (for the port)")
+	dataDir := fs.String("data", defaultDataDir(), "the hub's data folder (for the admin token)")
 	fs.Parse(args)
 	c, err := config.LoadHub(*cfgPath)
 	if err != nil {
 		log.Fatal(err)
 	}
+	info := readHubInfo(*dataDir)
 	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/admin/api/pair", c.Port), bytes.NewReader([]byte("{}")))
 	req.Header.Set("X-TabletDeck", "1")
+	req.Header.Set("X-TabletDeck-Admin", info.AdminToken)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
@@ -205,4 +218,47 @@ func runPair(args []string) {
 	fmt.Println(q.ToSmallString(false))
 	fmt.Printf("Scan with the tablet's camera, or open %s and enter PIN %s\n", offer.ManualURL, offer.PIN)
 	fmt.Printf("Valid until %s, one device.\n", offer.Expires.Local().Format("15:04"))
+}
+
+type hubInfo struct {
+	AdminURL   string `json:"adminUrl"`
+	AdminToken string `json:"adminToken"`
+}
+
+// readHubInfo reads what the running hub wrote about itself (hub-info.json in its data folder).
+func readHubInfo(dataDir string) hubInfo {
+	var info hubInfo
+	b, err := os.ReadFile(filepath.Join(dataDir, "hub-info.json"))
+	if err != nil || json.Unmarshal(b, &info) != nil || info.AdminURL == "" {
+		log.Fatalf("no running hub found in %s (start it with: tabletdeck hub)", dataDir)
+	}
+	return info
+}
+
+// runAdmin prints the admin page's link, with this computer's admin token, and opens it with --open.
+func runAdmin(args []string) {
+	fs := flag.NewFlagSet("admin", flag.ExitOnError)
+	dataDir := fs.String("data", defaultDataDir(), "the hub's data folder")
+	open := fs.Bool("open", false, "open the link in the default browser")
+	fs.Parse(args)
+	info := readHubInfo(*dataDir)
+	link := info.AdminURL
+	if info.AdminToken != "" {
+		link += "?t=" + info.AdminToken
+	}
+	fmt.Println(link)
+	if *open {
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			cmd = exec.Command("open", link)
+		case "windows":
+			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
+		default:
+			cmd = exec.Command("xdg-open", link)
+		}
+		if err := cmd.Start(); err != nil {
+			log.Fatal(err)
+		}
+	}
 }

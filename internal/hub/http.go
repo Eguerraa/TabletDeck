@@ -13,11 +13,13 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 
 	"tabletdeck/internal/netguard"
+	"tabletdeck/internal/store"
 	"tabletdeck/web"
 )
 
@@ -86,8 +88,14 @@ func (h *Hub) SurfaceHandler() http.Handler {
 	admin.Handle("GET /admin/", http.StripPrefix("/admin/", http.FileServerFS(adminFS)))
 	h.adminRoutes(admin)
 	h.configRoutes(admin)
-	mux.Handle("/admin/", localOnly(admin))
-	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/admin/", http.StatusFound) })
+	mux.Handle("/admin/", localOnly(h.adminGate(admin)))
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		to := "/admin/"
+		if r.URL.RawQuery != "" {
+			to += "?" + r.URL.RawQuery // keep an admin link's token
+		}
+		http.Redirect(w, r, to, http.StatusFound)
+	})
 
 	return withHeaders(mux)
 }
@@ -113,6 +121,93 @@ func localOnly(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+const adminCookie = "td_admin"
+
+// adminSessions are the cookies the admin link has handed out. The cookie is a random session
+// value rather than the token itself: cookies aren't kept apart by port, so a page served from
+// another port on 127.0.0.1 could be sent it, and a session can't be used as the token
+// (command-line tools, a new link). They last until the hub restarts; the app then opens the
+// page with the token again.
+type adminSessions struct {
+	mu sync.Mutex
+	m  map[string]time.Time
+}
+
+func (s *adminSessions) add() string {
+	v := store.RandomToken(32)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = map[string]time.Time{}
+	}
+	for k, at := range s.m { // drop sessions nobody has used for a day
+		if time.Since(at) > 24*time.Hour {
+			delete(s.m, k)
+		}
+	}
+	s.m[v] = time.Now()
+	return v
+}
+
+func (s *adminSessions) valid(v string) bool {
+	if v == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.m {
+		if store.SameToken(v, k) {
+			s.m[k] = time.Now()
+			return true
+		}
+	}
+	return false
+}
+
+// adminGate asks for the admin token on top of localOnly: being on this machine isn't enough,
+// because other programs and users here (or the tablet browser, which runs on it) aren't the
+// owner. The desktop app opens /admin/?t=TOKEN; that sets a session cookie for this browser
+// window and drops the token from the address. Command-line tools send the token in
+// X-TabletDeck-Admin.
+func (h *Hub) adminGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.AdminToken == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if t := r.URL.Query().Get("t"); t != "" && r.Method == http.MethodGet {
+			if !store.SameToken(t, h.AdminToken) {
+				http.Error(w, "That admin link is out of date. Open the admin page from the TabletDeck app, or run: tabletdeck admin", http.StatusForbidden)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: h.adminSessions.add(), Path: "/admin/",
+				HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, r.URL.Path, http.StatusFound)
+			return
+		}
+		ok := store.SameToken(r.Header.Get("X-TabletDeck-Admin"), h.AdminToken)
+		if c, err := r.Cookie(adminCookie); err == nil && !ok {
+			ok = h.adminSessions.valid(c.Value)
+		}
+		if !ok {
+			if strings.HasPrefix(r.URL.Path, "/admin/api/") {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "open the admin page from the TabletDeck app, or run: tabletdeck admin"})
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, adminLockedPage)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// adminLockedPage has no styles: the hub's Content-Security-Policy blocks inline ones.
+const adminLockedPage = `<!doctype html><meta charset="utf-8"><title>TabletDeck admin</title>
+<h1>Open the admin page from the TabletDeck app</h1>
+<p>The admin page needs this computer's admin link. Open it from the TabletDeck app (menu bar or tray icon), or run <code>tabletdeck admin --open</code> on this computer.</p>`
 
 func portOf(host string) string {
 	if _, p, err := net.SplitHostPort(host); err == nil {
