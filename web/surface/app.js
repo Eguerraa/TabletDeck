@@ -7,6 +7,9 @@
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // The Dashboard's layout and edit state (see "Dashboard board" below). Declared first: the view
+  // code at start-up already looks at it.
+  const board = { layout: null, saved: null, others: false, values: {}, editing: false };
 
   let token = store.get('td-token');
   let config = null, machines = [], stats = {}, displays = [];
@@ -60,7 +63,7 @@
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) { $('#pair-err').textContent = body.error || 'Pairing failed'; return; }
-      token = body.token; store.set('td-token', token); store.del('td-token-seq');
+      token = body.token; store.set('td-token', token); store.del('td-token-seq'); store.del('td-dash-asked');
       $('#pair').hidden = true;
       connect();
     } catch { $('#pair-err').textContent = "Can't reach the computer"; }
@@ -172,6 +175,16 @@
         retry = 0; $('#conn').classList.add('on');
         // The hub was updated while this page stayed open: load the new version.
         if (m.data?.build) { if (pageBuild && pageBuild !== m.data.build) return location.reload(); pageBuild = m.data.build; }
+        board.saved = m.data?.dashboard || null; board.others = !!m.data?.otherDashboards;
+        if (!board.editing) { board.layout = board.saved || defaultLayout(); renderBoard(); }
+        maybeAskCopy();
+        break;
+      case 'dashboard': // saved in another tab of this tablet
+        board.saved = m.data;
+        if (!board.editing) { board.layout = m.data; renderBoard(); }
+        break;
+      case 'values':
+        board.values = m.data || {}; renderBoard();
         break;
       case 'config':
         config = m.data;
@@ -181,7 +194,7 @@
         if (!store.get('td-view')) setView(config.layout);
         else if (seen && config.layout && seen !== config.layout) { store.set('td-view', config.layout); setView(config.layout); }
         if (config.layout) store.set('td-layout', config.layout);
-        renderPages(); renderGrid(); renderDash(); wake();
+        renderPages(); renderGrid(); renderDash(); renderBoard(); wake();
         break;
       case 'machines':
         machines = m.data || [];
@@ -190,7 +203,7 @@
         for (const x of machines) if (!x.online) delete stats[x.id];
         // Only the offline marks change: rebuilding the grid would reset a confirm button that's
         // waiting for its second tap, and reload the app icons (#49).
-        renderMachines(); markOffline(); renderDash(); loadDisplays();
+        renderMachines(); markOffline(); renderDash(); renderBoard(); loadDisplays();
         break;
       case 'stats': {
         // The app in front is remembered apart from the stats, which are dropped while a machine
@@ -199,6 +212,7 @@
         fronts[m.machine] = m.data.front;
         stats[m.machine] = m.data;
         if (m.machine === selected || $('#main').classList.contains('dash-only')) renderDash();
+        if (isHome()) renderBoard();
         if (m.data.front && m.data.front !== prevFront) autoPage(m.machine, m.data.front);
         break;
       }
@@ -221,9 +235,11 @@
   const VIEW_CLASS = { home: 'home-only', split: 'split', dash: 'dash-only', deck: 'deck-only' };
   function setView(v) {
     if (!VIEW_CLASS[v]) v = 'split';
+    if (v !== 'home' && board.editing) endEdit(false); // leaving cancels editing
     $('#main').className = VIEW_CLASS[v];
+    $('#board-edit-btn').hidden = v !== 'home';
     document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-    if (v === 'home') setTimeout(() => { renderHome(); loadHome(); }); // after the home code below has loaded
+    if (v === 'home') setTimeout(() => { renderBoard(); renderHome(); loadHome(); maybeAskCopy(); }); // after the home code below has loaded
     else setTimeout(() => renderDash());
   }
   $('#views').addEventListener('click', e => {
@@ -350,30 +366,35 @@
     const grid = $('#grid');
     grid.style.gridTemplateColumns = `repeat(${p.columns}, minmax(0, 1fr))`;
     grid.innerHTML = '';
-    for (const b of p.buttons || []) {
-      const el = document.createElement('button');
-      el.className = 'btn'; el.dataset.id = b.id;
-      if (!online(b.machine)) el.classList.add('offline');
-      if (b.toggle) el.dataset.toggle = b.toggle;
-      if (b.color) el.style.setProperty('--c', b.color);
-      const ic = document.createElement('span'); ic.className = 'ic';
-      if (b.appIcon) {
-        ic.classList.add('img');
-        const img = new Image(); img.alt = ''; img.src = `/api/icon/${encodeURIComponent(b.id)}`;
-        img.onerror = () => { ic.classList.remove('img'); ic.innerHTML = svg('bolt'); };
-        ic.append(img);
-      } else ic.innerHTML = svg(b.icon);
-      const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = b.label;
-      el.append(ic, lbl);
-      bindGestures(el, b);
-      grid.append(el);
-    }
+    for (const b of p.buttons || []) grid.append(buildButton(b));
     applyStates();
   }
 
+  // One deck button, with its gestures. The Dashboard's button widgets use it too.
+  function buildButton(b) {
+    const el = document.createElement('button');
+    el.className = 'btn'; el.dataset.id = b.id;
+    if (!online(b.machine)) el.classList.add('offline');
+    if (b.toggle) el.dataset.toggle = b.toggle;
+    if (b.color) el.style.setProperty('--c', b.color);
+    const ic = document.createElement('span'); ic.className = 'ic';
+    if (b.appIcon) {
+      ic.classList.add('img');
+      const img = new Image(); img.alt = ''; img.src = `/api/icon/${encodeURIComponent(b.id)}`;
+      img.onerror = () => { ic.classList.remove('img'); ic.innerHTML = svg('bolt'); };
+      ic.append(img);
+    } else ic.innerHTML = svg(b.icon);
+    const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = b.label;
+    el.append(ic, lbl);
+    bindGestures(el, b);
+    return el;
+  }
+  // A button anywhere in the deck, by id.
+  const findButton = id => { for (const p of config?.pages || []) { const b = (p.buttons || []).find(x => x.id === id); if (b) return b; } return null; };
+
   function markOffline() {
-    document.querySelectorAll('#grid .btn').forEach(el => {
-      const b = config?.pages[page]?.buttons.find(x => x.id === el.dataset.id);
+    document.querySelectorAll('#grid .btn, #home .btn').forEach(el => {
+      const b = findButton(el.dataset.id);
       if (!b) return;
       const off = !online(b.machine);
       // An app icon that failed to load while its machine was away is fetched again when it's back.
@@ -445,9 +466,9 @@
   // state rules, mute/mic toggles).
   let states = {};
   function applyStates() {
-    document.querySelectorAll('#grid .btn').forEach(el => {
+    document.querySelectorAll('#grid .btn, #home .btn').forEach(el => {
       const st = states[el.dataset.id]; if (!st) return;
-      const b = config?.pages[page]?.buttons.find(x => x.id === el.dataset.id); if (!b) return;
+      const b = findButton(el.dataset.id); if (!b) return;
       el.querySelector('.lbl').textContent = st.label ?? b.label;
       if (st.color) el.style.setProperty('--c', st.color); else el.style.removeProperty('--c');
       if (!b.appIcon && st.icon && el.dataset.icon !== st.icon) { el.dataset.icon = st.icon; el.querySelector('.ic').innerHTML = svg(st.icon); }
@@ -1032,7 +1053,9 @@
   const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
   const setHTML = (el, html) => {
     if (el.dataset.html === html) return;
+    const edit = el.querySelector(':scope > .w-edit'); // the Dashboard's edit controls stay
     el.innerHTML = html; el.dataset.html = html;
+    if (edit) el.append(edit);
     el.querySelectorAll('[data-s]').forEach(x => { x.style.cssText = x.dataset.s; });
   };
 
@@ -1287,7 +1310,8 @@
     } else {
       html = ring(1, '✓', 'free') + `<div><span class="cap">Up next</span><div class="free">You're free</div><div class="w">No more meetings today</div></div>`;
     }
-    if (el.className !== cls) el.className = cls;
+    // Only its own states: the grid's size classes are on this element too.
+    el.classList.toggle('live', / live\b/.test(cls)); el.classList.toggle('soon', / soon\b/.test(cls));
     setHTML(el, html);
     el.querySelector('.ring .val')?.setAttribute('stroke-dashoffset', (C * (1 - Math.max(.02, Math.min(1, ringFrac)))).toFixed(1));
   }
@@ -1515,6 +1539,344 @@
   $('#saver').addEventListener('click', swallow, true);
   $('#saver').addEventListener('pointerup', e => { swallow(e); setTimeout(wake, 0); }, true);
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, e => { if ($('#saver').hidden && !e.defaultPrevented) wake(); }, true);
+
+
+  // ---------- Dashboard board ----------
+  // The Dashboard is a grid of widgets from a layout saved on the hub for this tablet (null: the
+  // default below). Sizes are columns x rows; the hub checks layouts against the same table
+  // (internal/hub/dashboard.go widgetKinds), so keep the two in step.
+  const KINDS = {
+    clock: { name: 'Clock', cat: 'Dashboard', sizes: ['2x1', '3x1', '4x1', '2x2'], one: true, el: '.h-clock' },
+    next: { name: 'Next meeting', cat: 'Dashboard', sizes: ['2x1', '3x1', '4x1'], one: true, el: '#h-next' },
+    music: { name: 'Now playing', cat: 'Dashboard', sizes: ['2x3', '2x2', '3x2', '4x2'], one: true, el: '#h-music' },
+    weather: { name: 'Weather', cat: 'Dashboard', sizes: ['2x2', '1x1', '2x1'], one: true, el: '#h-weather' },
+    agenda: { name: 'Agenda', cat: 'Dashboard', sizes: ['2x2', '2x3', '3x2', '4x2'], one: true, el: '#h-agenda' },
+    'machine.panel': { name: 'Machine overview', cat: 'Machine', sizes: ['2x2', '2x3', '3x3'], opts: 'machine' },
+    'machine.cpu': { name: 'CPU', cat: 'Machine', sizes: ['1x1', '2x1'], opts: 'machine' },
+    'machine.memory': { name: 'Memory', cat: 'Machine', sizes: ['1x1', '2x1'], opts: 'machine' },
+    'machine.disk': { name: 'Disk', cat: 'Machine', sizes: ['1x1', '2x1'], opts: 'machine' },
+    'machine.network': { name: 'Network', cat: 'Machine', sizes: ['2x1', '2x2', '4x1'], opts: 'machine' },
+    'machine.battery': { name: 'Battery', cat: 'Machine', sizes: ['1x1', '2x1'], opts: 'machine' },
+    'machine.volume': { name: 'Audio', cat: 'Machine', sizes: ['1x1', '2x1'], opts: 'machine' },
+    'machine.top': { name: 'Top processes', cat: 'Machine', sizes: ['2x1', '2x2', '4x1'], opts: 'machine' },
+    value: { name: 'Value', cat: 'Value', sizes: ['1x1', '2x1'], opts: 'value' },
+    buttons: { name: 'Buttons', cat: 'Buttons', sizes: ['2x1', '1x1', '4x1', '2x2'], opts: 'buttons' },
+  };
+  const defaultLayout = () => ({ version: 1, widgets: [
+    { id: 'clock', kind: 'clock', size: '2x1' }, { id: 'next', kind: 'next', size: '2x1' },
+    { id: 'music', kind: 'music', size: '2x3' }, { id: 'weather', kind: 'weather', size: '2x2' },
+    { id: 'agenda', kind: 'agenda', size: '2x2' }] });
+  board.layout = defaultLayout();
+  const portrait = () => matchMedia('(orientation: portrait)').matches;
+  const boardCols = () => portrait() ? 4 : 6;
+  const sizeOf = w => { const [c, r] = String(w.size).split('x').map(Number); return { c: c || 1, r: r || 1 }; };
+  const machineName = id => id === 'selected' ? (machines.find(m => m.id === selected)?.name || 'This computer') : (machines.find(m => m.id === id)?.name || 'Removed machine');
+
+  // Rows: three fill a landscape screen, five a portrait one; more than that scrolls.
+  function sizeRows() {
+    const home = $('#home'); if (!home.clientHeight) return;
+    home.style.setProperty('--row', `${Math.max(110, Math.floor(home.clientHeight / (portrait() ? 5 : 3)))}px`);
+  }
+  window.addEventListener('resize', () => { sizeRows(); renderBoard(); });
+
+  function renderBoard() {
+    const home = $('#home'), hold = $('#board-hold');
+    const lay = board.layout || defaultLayout(), cols = boardCols();
+    home.style.setProperty('--cols', cols);
+    sizeRows();
+    const keep = new Set();
+    let prev = home.querySelector(':scope > .aurora');
+    for (const w of lay.widgets || []) {
+      const k = KINDS[w.kind]; if (!k) continue;
+      let el = k.el ? $(k.el) : home.querySelector(`:scope > .wg[data-wid="${CSS.escape(w.id)}"]`);
+      if (!el) { el = document.createElement('section'); el.className = 'wg'; }
+      el.classList.add('wg'); el.dataset.wid = w.id; el.dataset.kind = w.kind;
+      const { c, r } = sizeOf(w);
+      el.style.gridColumn = `span ${Math.min(c, cols)}`; el.style.gridRow = `span ${r}`;
+      el.className = el.className.replace(/\bs-\d+x\d+\b/g, '').trim() + ` s-${c}x${r}`;
+      keep.add(el);
+      // In layout order. Only moved when out of place: moving a card restarts its animations.
+      if (prev.nextElementSibling !== el) prev.after(el);
+      prev = el;
+      if (!k.el) fillWidget(el, w);
+    }
+    for (const el of [...home.children]) {
+      if (el.classList.contains('aurora') || keep.has(el)) continue;
+      if (Object.values(KINDS).some(k => k.el && el.matches(k.el))) hold.append(el); // keep it for its renderer
+      else el.remove();
+    }
+    if (board.editing) decorateEdit();
+    else home.querySelectorAll('.w-edit').forEach(n => n.remove());
+  }
+
+  // Fills a widget from its data. The content goes in an inner element, so redrawing it every
+  // 2 s leaves the edit controls (and a drag in progress) alone.
+  function fillWidget(host, w) {
+    let el = host.querySelector(':scope > .w-body');
+    if (!el) { el = document.createElement('div'); el.className = 'w-body'; host.prepend(el); }
+    const o = w.opts || {};
+    if (w.kind.startsWith('machine.')) {
+      const id = o.machine === 'selected' ? selected : o.machine;
+      const m = machines.find(x => x.id === id), s = m && online(id) ? stats[id] : null;
+      const src = `<div class="w-src">${esc(machineName(o.machine))}</div>`;
+      // Never the last numbers of a machine that's gone: offline, or waiting for its first stats.
+      if (!s) return setHTML(el, `${src}<div class="w-off">${!m ? 'Not connected' : online(id) ? 'Waiting for data…' : 'Offline'}</div>`);
+      if (w.kind === 'machine.panel') {
+        host.classList.add('mon');
+        setHTML(el, machinePanel(m, s));
+      } else {
+        const r = WIDGETS[w.kind.slice('machine.'.length)]?.(s);
+        setHTML(el, src + (r ? r.html : '<div class="w-off">Not available on this machine</div>'));
+      }
+      el.querySelectorAll('.meter > i').forEach(i => { i.style.width = `${i.dataset.w}%`; });
+      return;
+    }
+    if (w.kind === 'value') {
+      const has = Object.hasOwn(board.values, o.var), v = board.values[o.var];
+      const title = esc(o.title || o.var);
+      let body;
+      if (o.style === 'updown') {
+        const up = v === true || /^(up|on|ok|online|running|true|yes)$/i.test(String(v));
+        const down = v === false || /^(down|off|offline|stopped|false|no|error)$/i.test(String(v));
+        body = `<div class="w-dot ${up ? 'up' : down ? 'down' : ''}"><i></i><span>${has && v != null ? esc(up ? 'Up' : down ? 'Down' : v) : '–'}</span></div>`;
+      } else {
+        let t = has && v != null ? v : '–';
+        if (o.style === 'number' && typeof v === 'number') t = Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
+        body = `<div class="big">${esc(t)}${o.unit && t !== '–' ? `<small>${esc(o.unit)}</small>` : ''}</div>`;
+      }
+      return setHTML(el, `<h3>${title}</h3>${body}`);
+    }
+    if (w.kind === 'buttons') {
+      const ids = (o.buttons || []).filter(id => findButton(id));
+      const have = [...el.querySelectorAll(':scope > .w-btns > .btn')].map(b => b.dataset.id);
+      if (have.join() === ids.join() && el.querySelector('.w-btns')) return;
+      el.innerHTML = '';
+      if (!ids.length) { el.innerHTML = '<div class="w-off">Its buttons were removed from the deck</div>'; return; }
+      const row = document.createElement('div'); row.className = 'w-btns'; row.style.setProperty('--n', ids.length);
+      for (const id of ids) row.append(buildButton(findButton(id)));
+      el.append(row);
+      applyStates();
+    }
+  }
+
+
+  // ---------- Dashboard edit mode ----------
+  // Pencil in the bar, or a long press on empty board space. Cards get ✕ and a size chip; a
+  // drag moves a card; a tap opens its settings. Done saves on the hub, Cancel puts it back.
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const newId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function startEdit() {
+    if (board.editing) return;
+    board.editing = true; board.before = clone(board.layout || defaultLayout());
+    board.layout = clone(board.before);
+    document.body.classList.add('board-editing'); $('#board-bar').hidden = false;
+    navigator.vibrate?.(15);
+    renderBoard();
+  }
+  async function endEdit(save) {
+    if (!board.editing) return;
+    if (save) {
+      try {
+        const saved = await request('dashboardSave', '', board.layout);
+        board.saved = saved; board.layout = saved;
+      } catch (e) { toast(`Not saved: ${e.message}`); return; }
+    } else board.layout = board.before;
+    board.editing = false; closeSheet();
+    document.body.classList.remove('board-editing'); $('#board-bar').hidden = true;
+    document.querySelectorAll('#home .w-edit').forEach(n => n.remove());
+    renderBoard(); renderHome();
+  }
+  $('#board-edit-btn').addEventListener('click', () => board.editing ? endEdit(true) : startEdit());
+  $('#board-done').addEventListener('click', () => endEdit(true));
+  $('#board-cancel').addEventListener('click', () => endEdit(false));
+  $('#board-add').addEventListener('click', openAddSheet);
+  {
+    let t = null;
+    $('#home').addEventListener('pointerdown', e => {
+      if (board.editing || e.target !== $('#home')) return;
+      t = setTimeout(startEdit, 600);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#home').addEventListener(ev, () => clearTimeout(t));
+  }
+
+  const widgetOf = id => (board.layout.widgets || []).find(w => w.id === id);
+  function decorateEdit() {
+    for (const el of $('#home').querySelectorAll(':scope > .wg')) {
+      const w = widgetOf(el.dataset.wid); if (!w) continue;
+      let ov = el.querySelector(':scope > .w-edit');
+      if (!ov) {
+        ov = document.createElement('div'); ov.className = 'w-edit';
+        ov.innerHTML = `<button class="w-x" aria-label="Remove">×</button><span class="w-name"></span><button class="w-size" aria-label="Change size"></button>`;
+        el.append(ov);
+        bindEditCard(ov);
+      }
+      const k = KINDS[w.kind];
+      ov.querySelector('.w-name').textContent = k.name + (k.opts === 'machine' ? ` · ${machineName(w.opts?.machine)}` : k.opts === 'value' ? ` · ${w.opts?.title || w.opts?.var || ''}` : '');
+      const sz = ov.querySelector('.w-size');
+      sz.textContent = w.size.replace('x', ' × '); sz.hidden = k.sizes.length < 2;
+    }
+  }
+  function bindEditCard(ov) {
+    const id = () => ov.parentElement?.dataset.wid;
+    ov.querySelector('.w-x').addEventListener('click', e => {
+      e.stopPropagation();
+      board.layout.widgets = board.layout.widgets.filter(w => w.id !== id()); renderBoard();
+    });
+    ov.querySelector('.w-size').addEventListener('click', e => {
+      e.stopPropagation();
+      const w = widgetOf(id()), sizes = KINDS[w.kind].sizes;
+      w.size = sizes[(sizes.indexOf(w.size) + 1) % sizes.length]; renderBoard();
+    });
+    // Drag to move: the card under the finger takes the dragged card's place, so the others make
+    // room as it goes. A press that doesn't move is a tap: it opens the card's settings. The
+    // listeners are on the window: reordering moves the card in the page, which would end a
+    // pointer capture.
+    ov.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      const card = ov.parentElement, wid = id(), start = { x: e.clientX, y: e.clientY };
+      let dragging = false;
+      const move = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!dragging && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 10) return;
+        dragging = true; card.classList.add('dragging');
+        const over = document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.matches?.('#home > .wg') && n !== card);
+        if (!over) return;
+        const list = board.layout.widgets, from = list.findIndex(w => w.id === wid), to = list.findIndex(w => w.id === over.dataset.wid);
+        if (from < 0 || to < 0 || from === to) return;
+        const [w] = list.splice(from, 1); list.splice(to, 0, w);
+        renderBoard();
+      };
+      const up = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+        card.classList.remove('dragging');
+        if (!dragging && ev.type === 'pointerup') { const w = widgetOf(wid); if (w && KINDS[w.kind].opts) openOptions(w, false); }
+      };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    });
+  }
+
+  // ---------- sheets ----------
+  // Each sheet gets a new element, so listeners from the last one can't act on this one.
+  function openSheet(html) {
+    const old = $('#sheet-body'), body = old.cloneNode(false);
+    body.innerHTML = html; old.replaceWith(body); $('#sheet').hidden = false;
+    return body;
+  }
+  function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; }
+  $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet') || e.target.closest('[data-close]')) closeSheet(); });
+
+  function openAddSheet() {
+    const have = new Set((board.layout.widgets || []).map(w => w.kind));
+    const cats = {};
+    for (const [kind, k] of Object.entries(KINDS)) {
+      if (k.one && have.has(kind)) continue;
+      (cats[k.cat] ||= []).push(`<button class="sh-item" data-kind="${kind}"><b>${esc(k.name)}</b><span>${k.sizes[0].replace('x', ' × ')}</span></button>`);
+    }
+    const body = openSheet(`<header class="sh-head"><h2>Add a widget</h2><button class="bb-btn" data-close>Close</button></header>
+      ${Object.entries(cats).map(([c, items]) => `<h3 class="sh-cat">${esc(c)}</h3><div class="sh-grid">${items.join('')}</div>`).join('')}
+      <h3 class="sh-cat">Layout</h3><div class="sh-grid">
+        <button class="sh-item" data-act="copy"><b>Copy layout from…</b><span>another tablet</span></button>
+        <button class="sh-item" data-act="reset"><b>Reset to default</b><span>today's five cards</span></button></div>`);
+    body.addEventListener('click', e => {
+      const b = e.target.closest('.sh-item'); if (!b) return;
+      if (b.dataset.act === 'reset') { board.layout = defaultLayout(); closeSheet(); return renderBoard(); }
+      if (b.dataset.act === 'copy') return openCopySheet(false);
+      const kind = b.dataset.kind, k = KINDS[kind];
+      const w = { id: k.one ? kind : newId(), kind, size: k.sizes[0] };
+      if (k.opts) return openOptions(w, true);
+      board.layout.widgets.push(w); closeSheet(); renderBoard();
+    });
+  }
+
+  // The settings of a widget: which machine, which value, which buttons.
+  async function openOptions(w, isNew) {
+    const k = KINDS[w.kind], o = clone(w.opts || {});
+    const finish = () => {
+      w.opts = o;
+      if (isNew) board.layout.widgets.push(w);
+      closeSheet(); renderBoard();
+    };
+    const head = `<header class="sh-head"><h2>${esc(k.name)}</h2><button class="bb-btn" data-close>Cancel</button><button class="bb-btn primary" data-ok>${isNew ? 'Add' : 'Done'}</button></header>`;
+    if (k.opts === 'machine') {
+      o.machine ||= 'selected';
+      const list = [{ id: 'selected', name: 'The machine picked in the top bar' }, ...machines];
+      const body = openSheet(`${head}<div class="sh-list">${list.map(m => `<label class="sh-row"><input type="radio" name="m" value="${esc(m.id)}" ${o.machine === m.id ? 'checked' : ''}><span>${esc(m.name || m.id)}</span>${m.id === 'selected' || m.online ? '' : '<em>offline</em>'}</label>`).join('')}</div>`);
+      body.addEventListener('change', e => { o.machine = e.target.value; });
+      body.querySelector('[data-ok]').addEventListener('click', finish);
+    } else if (k.opts === 'value') {
+      o.style ||= 'text';
+      const body = openSheet(`${head}
+        <div class="sh-form">
+          <label>Title<input id="vo-title" maxlength="200" value="${esc(o.title || '')}" placeholder="The variable's name"></label>
+          <label>Unit<input id="vo-unit" maxlength="20" value="${esc(o.unit || '')}" placeholder="%, °C, ms…"></label>
+          <label>Show as<select id="vo-style">${[['text', 'Text'], ['number', 'Number'], ['updown', 'Up/down dot']].map(([v, t]) => `<option value="${v}" ${o.style === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        <input class="sh-filter" id="vo-filter" placeholder="Find a variable…" autocomplete="off">
+        <div class="sh-list" id="vo-list"><div class="sh-note">Loading…</div></div>`);
+      let all = [];
+      const draw = () => {
+        const f = $('#vo-filter').value.toLowerCase();
+        const rows = all.filter(v => v.name.toLowerCase().includes(f)).slice(0, 200);
+        $('#vo-list').innerHTML = rows.length ? rows.map(v => `<label class="sh-row"><input type="radio" name="v" value="${esc(v.name)}" ${o.var === v.name ? 'checked' : ''}><span>${esc(v.name)}</span><em>${esc(String(v.value ?? ''))}</em></label>`).join('') : '<div class="sh-note">No variables match.</div>';
+      };
+      try { all = (await request('varList', '', {})) || []; } catch (e) { all = []; toast(e.message); }
+      if ($('#vo-list')) draw();
+      $('#vo-filter')?.addEventListener('input', draw);
+      body.addEventListener('change', e => { if (e.target.name === 'v') o.var = e.target.value; });
+      body.querySelector('[data-ok]').addEventListener('click', () => {
+        if (!o.var) return toast('Pick a variable first');
+        o.title = $('#vo-title').value.trim(); o.unit = $('#vo-unit').value.trim(); o.style = $('#vo-style').value;
+        for (const key of ['title', 'unit']) if (!o[key]) delete o[key];
+        finish();
+      });
+    } else if (k.opts === 'buttons') {
+      o.buttons = (o.buttons || []).filter(id => findButton(id));
+      const pages = (config?.pages || []).map(p => ({ name: p.name, buttons: (p.buttons || []).filter(b => !b.page) })).filter(p => p.buttons.length);
+      const body = openSheet(`${head}<div class="sh-note">Pick up to four. They work as on the deck.</div>
+        ${pages.map(p => `<h3 class="sh-cat">${esc(p.name)}</h3><div class="sh-list">${p.buttons.map(b => `<label class="sh-row"><input type="checkbox" value="${esc(b.id)}" ${o.buttons.includes(b.id) ? 'checked' : ''}><span>${esc(b.label)}</span></label>`).join('')}</div>`).join('') || '<div class="sh-note">The deck has no buttons yet.</div>'}`);
+      body.addEventListener('change', e => {
+        if (e.target.type !== 'checkbox') return;
+        const id = e.target.value;
+        if (e.target.checked) { if (o.buttons.length >= 4) { e.target.checked = false; return toast('At most four buttons'); } o.buttons.push(id); }
+        else o.buttons = o.buttons.filter(x => x !== id);
+      });
+      body.querySelector('[data-ok]').addEventListener('click', () => { if (!o.buttons.length) return toast('Pick at least one button'); finish(); });
+    }
+  }
+
+  // Copy another tablet's layout. With first=true it's the question a new tablet gets.
+  async function openCopySheet(first) {
+    let list = [];
+    try { list = ((await request('dashboardList', '', {})) || []).filter(i => i.name !== undefined); } catch (e) { return toast(e.message); }
+    const fmt = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    const body = openSheet(`<header class="sh-head"><h2>${first ? 'Set up this Dashboard' : 'Copy a layout'}</h2>${first ? '' : '<button class="bb-btn" data-close>Cancel</button>'}</header>
+      ${first ? '<div class="sh-note">Other tablets have their own Dashboard. Copy one of them, or start with the default.</div>' : ''}
+      <div class="sh-list">${list.map(i => `<button class="sh-row sh-pick" data-id="${esc(i.id)}"><span>${esc(i.name)}</span><em>${i.removed ? 'unpaired · ' : ''}changed ${fmt(i.changed)}</em></button>`).join('')}</div>
+      ${first ? '<div class="sh-foot"><button class="bb-btn primary" data-fresh>Start fresh</button></div>' : ''}`);
+    body.addEventListener('click', async e => {
+      const pick = e.target.closest('.sh-pick');
+      if (e.target.closest('[data-fresh]')) {
+        try { board.saved = await request('dashboardSave', '', defaultLayout()); board.layout = board.saved; } catch (err) { return toast(err.message); }
+        closeSheet(); return renderBoard();
+      }
+      if (!pick) return;
+      try {
+        const lay = await request('dashboardCopy', '', { from: pick.dataset.id });
+        board.saved = lay; board.layout = lay;
+        if (board.editing) { board.editing = false; document.body.classList.remove('board-editing'); $('#board-bar').hidden = true; document.querySelectorAll('#home .w-edit').forEach(n => n.remove()); }
+        closeSheet(); renderBoard(); renderHome();
+      } catch (err) { toast(err.message); }
+    });
+  }
+  // A tablet with no layout of its own, when other tablets have one: ask once.
+  // Remembered on the tablet, so closing the question without answering doesn't bring it back
+  // on every reload; the default layout is used meanwhile.
+  function maybeAskCopy() {
+    if (board.saved || !board.others || board.asked || store.get('td-dash-asked') || !isHome()) return;
+    board.asked = true; store.set('td-dash-asked', '1');
+    openCopySheet(true);
+  }
 
   if (pairSecret || !token) showPair(); else connect();
 })();

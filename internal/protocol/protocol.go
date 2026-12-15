@@ -50,6 +50,14 @@ const (
 	TypeHomeMedia = "homeMedia" // MediaParams: play/pause, next, previous
 	TypeHomeJoin  = "homeJoin"  // HomeJoin: open an event's meeting link on the machine
 	TypeHomeOpen  = "homeOpen"  // HomeOpen: open an app that has unread messages
+
+	// Dashboard layouts (the tablet's editable widget grid)
+	TypeDashboardSave = "dashboardSave" // surface -> hub: a layout; the reply is the layout as saved
+	TypeDashboardList = "dashboardList" // surface -> hub: -> []store.DashboardInfo, layouts to copy from
+	TypeDashboardCopy = "dashboardCopy" // surface -> hub: {"from": id}; the reply is the copied layout
+	TypeDashboard     = "dashboard"     // hub -> surface: a layout another tab of this device saved
+	TypeVarList       = "varList"       // surface -> hub: -> []vars.Var, for the value widget's picker
+	TypeValues        = "values"        // hub -> surface: {name: value} for the layout's value widgets
 )
 
 // Agent call methods.

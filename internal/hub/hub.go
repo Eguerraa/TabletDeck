@@ -67,6 +67,7 @@ type Hub struct {
 	statesMu     sync.Mutex
 	states       map[string]protocol.ButtonState // last computed look of dynamic buttons
 	Alerts       *alerts.Engine
+	Dashboards   *store.Dashboards // each tablet's Dashboard layout
 	home         homeState
 }
 
@@ -81,7 +82,24 @@ func New(cfg *config.Watcher, st *store.Store, guard *netguard.Guard, dataDir, f
 	h.home.covers = bgCache{timeout: 8 * time.Second, failFor: 5 * time.Minute, max: 16} // a few machines' covers
 	h.home.icons = bgCache{timeout: 5 * time.Second, failFor: time.Minute, max: 200}
 	h.machines[LocalID] = &Machine{Info: protocol.MachineInfo{ID: LocalID, Name: h.Local.Name(), OS: h.Local.Hello().OS, Online: true, Local: true}}
-	h.Vars = vars.New(h.recomputeStates)
+	h.Vars = vars.New(func() { h.recomputeStates(); h.pushValues() })
+	if d, err := store.OpenDashboards(dataDir); err == nil {
+		h.Dashboards = d
+		// Tablets removed while the hub was off, or by an older version, keep their layout for
+		// a while too; then old ones go.
+		known := map[string]bool{}
+		for _, dev := range st.Devices() {
+			known[dev.ID] = true
+		}
+		for _, i := range d.List() {
+			if !known[i.ID] && !i.Removed {
+				d.MarkRemoved(i.ID)
+			}
+		}
+		d.Prune(removedLayoutKeep)
+	} else {
+		log.Printf("dashboards.json unreadable (%v); tablets use their default Dashboard", err)
+	}
 	if sec, err := integrations.OpenSecrets(dataDir); err == nil {
 		h.Secrets = sec
 	} else {
@@ -308,7 +326,9 @@ func (h *Hub) callLocal(ctx context.Context, method string, params json.RawMessa
 	case r := <-done:
 		return r.res, r.err
 	case <-ctx.Done():
-		log.Printf("local %s abandoned: %v (it keeps running to its own time limit)", method, ctx.Err())
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) { // a tablet leaving isn't worth a log line
+			log.Printf("local %s timed out (it keeps running to its own time limit)", method)
+		}
 		return nil, errors.New("the machine did not answer in time")
 	}
 }
@@ -423,6 +443,7 @@ func (h *Hub) PublicConfig() any {
 		AppIcon bool   `json:"appIcon,omitempty"`
 		Hold    bool   `json:"hold,omitempty"`
 		Double  bool   `json:"double,omitempty"`
+		Page    bool   `json:"page,omitempty"` // switches the deck page: left out of Dashboard button widgets
 		Machine string `json:"machine"`
 	}
 	type page struct {
@@ -440,7 +461,7 @@ func (h *Hub) PublicConfig() any {
 			_, m, _ := c.FindButton(b.ID)
 			pg.Buttons = append(pg.Buttons, btn{ID: b.ID, Label: b.Label, Icon: b.Icon, Color: b.Color, Toggle: b.Toggle,
 				Confirm: b.Confirm, AppIcon: b.Action.Type == "open_app", Machine: h.resolveMachine(m),
-				Hold: b.Hold != nil, Double: b.Double != nil})
+				Hold: b.Hold != nil, Double: b.Double != nil, Page: b.Action.Type == "page"})
 		}
 		pages = append(pages, pg)
 	}

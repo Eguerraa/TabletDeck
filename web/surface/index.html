@@ -42,6 +42,9 @@
         </button>
       </div>
     </div>
+    <button class="icon-btn" id="board-edit-btn" title="Edit the Dashboard" aria-label="Edit the Dashboard" hidden>
+      <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>
+    </button>
     <button class="icon-btn" id="fullscreen" title="Full screen" aria-label="Full screen">
       <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
     </button>
@@ -94,6 +97,15 @@
       <div class="grid" id="grid"></div>
     </section>
   </main>
+  <div id="board-hold" hidden></div>
+  <div class="board-bar" id="board-bar" hidden>
+    <b>Editing the Dashboard</b>
+    <span>Drag to move · tap a card for its settings</span>
+    <button class="bb-btn" id="board-add">+ Add</button>
+    <button class="bb-btn" id="board-cancel">Cancel</button>
+    <button class="bb-btn primary" id="board-done">Done</button>
+  </div>
+  <div class="sheet-back" id="sheet" hidden><div class="sheet" id="sheet-body" role="dialog" aria-modal="true"></div></div>
 
   <div class="pair" id="pair" hidden>
     <form id="pair-form">

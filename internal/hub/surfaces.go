@@ -25,14 +25,20 @@ type surface struct {
 
 	mirrorMu sync.Mutex
 	mirrors  map[string]string // mirroring session -> machine, stopped when the surface disconnects
+
+	dashMu     sync.Mutex
+	dashVars   []string       // the variables this connection's Dashboard layout shows
+	lastValues map[string]any // what was last sent of them
 }
 
 // send queues a broadcast (stats, states, config). A slow tablet misses it: the next one comes
 // in 2 s.
-func (s *surface) send(b []byte) {
+func (s *surface) send(b []byte) bool {
 	select {
 	case s.out <- b:
+		return true
 	default:
+		return false
 	}
 }
 
@@ -110,6 +116,7 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 	}
 	dev, newToken, ok, expired := h.Store.AuthDevice(auth.Token, ip)
 	if expired {
+		h.dashboardGone(dev.ID)
 		log.Printf("device %q was away more than %d days and was removed; pair it again", dev.Name, int(store.DeviceIdleExpiry.Hours()/24))
 		conn.Close(4001, "expired")
 		return
@@ -126,7 +133,9 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 	s := &surface{device: dev, out: make(chan []byte, 64), cancel: cancel, mirrors: map[string]string{}}
 
 	// Initial state, queued before the surface is registered for broadcasts.
-	ready, _ := protocol.Marshal(protocol.TypeReady, "", "", map[string]any{"device": dev.Name, "build": web.SurfaceBuild, "token": newToken, "seq": dev.TokenSeq})
+	dash, otherDash := h.dashboardFor(dev.ID)
+	ready, _ := protocol.Marshal(protocol.TypeReady, "", "", map[string]any{"device": dev.Name, "build": web.SurfaceBuild, "token": newToken, "seq": dev.TokenSeq,
+		"dashboard": dash, "otherDashboards": otherDash})
 	cfg, _ := protocol.Marshal(protocol.TypeConfig, "", "", h.PublicConfig())
 	machines, _ := protocol.Marshal(protocol.TypeMachines, "", "", h.Machines())
 	states, _ := protocol.Marshal(protocol.TypeStates, "", "", h.States())
@@ -144,6 +153,9 @@ func (h *Hub) handleSurface(w http.ResponseWriter, r *http.Request) {
 	}
 	h.surfaces[s] = true
 	h.mu.Unlock()
+	if dash != nil {
+		h.setSurfaceLayout(s, dash)
+	}
 	defer func() {
 		h.mu.Lock()
 		delete(h.surfaces, s)
@@ -324,6 +336,22 @@ func (h *Hub) surfaceRequest(ctx context.Context, s *surface, req protocol.Envel
 			log.Printf("open %s (unread) on %s by %s", p.App, m, who)
 			err = h.homeOpen(ctx, m, p.App)
 		}
+	case protocol.TypeDashboardSave:
+		res, err = h.saveDashboard(s, req.Data)
+	case protocol.TypeDashboardList:
+		if h.Dashboards != nil {
+			res, err = json.Marshal(h.Dashboards.List())
+		}
+	case protocol.TypeDashboardCopy:
+		var p struct{ From string }
+		if err = json.Unmarshal(req.Data, &p); err == nil && h.Dashboards != nil {
+			var lay json.RawMessage
+			if lay, err = h.Dashboards.Copy(p.From, s.device.ID, s.device.Name); err == nil {
+				res, err = h.saveDashboard(s, lay)
+			}
+		}
+	case protocol.TypeVarList:
+		res, err = json.Marshal(h.Vars.Snapshot())
 	case protocol.TypeHomeJoin:
 		var p protocol.HomeJoin
 		if err = json.Unmarshal(req.Data, &p); err == nil {

@@ -17,6 +17,30 @@ The background is black with a slow-moving glow behind the content. Its colours 
 
 The screensaver stays off while the Dashboard is showing. To make it the view a tablet opens with, choose it under General → Layout in the admin page.
 
+## Changing what's on it
+
+Each tablet has its own Dashboard layout, saved on the hub. To change it, open the Dashboard and tap the pencil in the top bar, or press and hold an empty part of the screen.
+
+While editing:
+
+- **✕** removes a card.
+- The size chip in a card's corner (2 × 1, 2 × 2…) switches between the sizes that card comes in.
+- Drag a card to move it. The others move out of the way.
+- Tap a card to change its settings, for cards that have any.
+- **+ Add** opens the list of cards you can add.
+- **Done** saves. **Cancel**, or switching to another view, puts back the layout you had.
+
+The screen is a grid of 6 columns in landscape and 4 in portrait, with three rows filling a landscape screen. A layout with more rows than that scrolls. The same layout is used in both orientations: cards move to fit the columns when you turn the tablet.
+
+Cards you can add:
+
+- The Dashboard's own cards: clock, next meeting, agenda, weather and music. Each can be on the Dashboard once.
+- A machine's CPU, memory, disk, network, battery, audio or top processes, or an overview with all of them. Pick a machine, or "the machine picked in the top bar" so the card follows the machine you choose there.
+- A single value: one variable, such as a check's `up`, a Proxmox VM's state or a machine's CPU. Give it a title and a unit, and show it as text, a number, or a green or red dot for up and down. The list of variables is the same one the admin page shows.
+- One to four buttons from the deck. They work as on the deck, with hold, double tap and confirm. Buttons that switch the deck's page aren't offered.
+
+**Copy layout from…** (under + Add) copies another tablet's layout to this one. The first time a tablet with no layout of its own opens the Dashboard, and other tablets have one, it asks whether to copy one of them or start with the default. That covers pairing a tablet again: a removed tablet's layout stays on the hub for 90 days, listed as unpaired. **Reset to default** goes back to the five standard cards.
+
 ## Calendar
 
 Events come from two places and are merged (an event in both shows once):
