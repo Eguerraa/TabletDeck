@@ -71,13 +71,18 @@ func Open(dataDir string) (*Store, error) {
 
 func (s *Store) save() error {
 	b, _ := json.MarshalIndent(s.st, "", "  ")
-	tmp := s.path + ".tmp"
+	return writeFileSynced(s.path, b)
+}
+
+// writeFileSynced replaces a file through a synced temporary file: tokens change on every tablet
+// connection, and after a power cut an empty or old file would lock tablets out or stop the hub
+// from starting.
+func writeFileSynced(path string, b []byte) error {
+	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	// Synced before the rename: tokens change on every tablet connection, and after a power
-	// cut an empty or old file would lock tablets out or stop the hub from starting.
 	_, err = f.Write(b)
 	if err == nil {
 		err = f.Sync()
@@ -88,7 +93,7 @@ func (s *Store) save() error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	return os.Rename(tmp, path)
 }
 
 // RandomToken returns n random bytes, base64url encoded.
