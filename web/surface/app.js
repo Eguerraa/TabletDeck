@@ -7,6 +7,9 @@
     del(k) { try { localStorage.removeItem(k); } catch {} },
   };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // The Dashboard's layout and edit state (see "Dashboard board" below). Declared first: the view
+  // code at start-up already looks at it.
+  const board = { layout: null, saved: null, others: false, values: {}, editing: false };
 
   let token = store.get('td-token');
   let config = null, machines = [], stats = {}, displays = [];
@@ -174,6 +177,7 @@
         if (m.data?.build) { if (pageBuild && pageBuild !== m.data.build) return location.reload(); pageBuild = m.data.build; }
         board.saved = m.data?.dashboard || null; board.others = !!m.data?.otherDashboards;
         if (!board.editing) { board.layout = board.saved || defaultLayout(); renderBoard(); }
+        maybeAskCopy();
         break;
       case 'dashboard': // saved in another tab of this tablet
         board.saved = m.data;
@@ -231,9 +235,11 @@
   const VIEW_CLASS = { home: 'home-only', split: 'split', dash: 'dash-only', deck: 'deck-only' };
   function setView(v) {
     if (!VIEW_CLASS[v]) v = 'split';
+    if (v !== 'home' && board.editing) endEdit(false); // leaving cancels editing
     $('#main').className = VIEW_CLASS[v];
+    $('#board-edit-btn').hidden = v !== 'home';
     document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-    if (v === 'home') setTimeout(() => { renderHome(); loadHome(); }); // after the home code below has loaded
+    if (v === 'home') setTimeout(() => { renderBoard(); renderHome(); loadHome(); maybeAskCopy(); }); // after the home code below has loaded
     else setTimeout(() => renderDash());
   }
   $('#views').addEventListener('click', e => {
@@ -1047,7 +1053,9 @@
   const setText = (el, v) => { v = String(v); if (el.textContent !== v) el.textContent = v; };
   const setHTML = (el, html) => {
     if (el.dataset.html === html) return;
+    const edit = el.querySelector(':scope > .w-edit'); // the Dashboard's edit controls stay
     el.innerHTML = html; el.dataset.html = html;
+    if (edit) el.append(edit);
     el.querySelectorAll('[data-s]').forEach(x => { x.style.cssText = x.dataset.s; });
   };
 
@@ -1302,7 +1310,8 @@
     } else {
       html = ring(1, '✓', 'free') + `<div><span class="cap">Up next</span><div class="free">You're free</div><div class="w">No more meetings today</div></div>`;
     }
-    if (el.className !== cls) el.className = cls;
+    // Only its own states: the grid's size classes are on this element too.
+    el.classList.toggle('live', / live\b/.test(cls)); el.classList.toggle('soon', / soon\b/.test(cls));
     setHTML(el, html);
     el.querySelector('.ring .val')?.setAttribute('stroke-dashoffset', (C * (1 - Math.max(.02, Math.min(1, ringFrac)))).toFixed(1));
   }
@@ -1553,7 +1562,6 @@
     value: { name: 'Value', cat: 'Value', sizes: ['1x1', '2x1'], opts: 'value' },
     buttons: { name: 'Buttons', cat: 'Buttons', sizes: ['2x1', '1x1', '4x1', '2x2'], opts: 'buttons' },
   };
-  const board = { layout: null, saved: null, others: false, values: {}, editing: false };
   const defaultLayout = () => ({ version: 1, widgets: [
     { id: 'clock', kind: 'clock', size: '2x1' }, { id: 'next', kind: 'next', size: '2x1' },
     { id: 'music', kind: 'music', size: '2x3' }, { id: 'weather', kind: 'weather', size: '2x2' },
@@ -1580,9 +1588,9 @@
     let prev = home.querySelector(':scope > .aurora');
     for (const w of lay.widgets || []) {
       const k = KINDS[w.kind]; if (!k) continue;
-      let el = k.el ? $(k.el) : home.querySelector(`:scope > .w[data-wid="${CSS.escape(w.id)}"]`);
-      if (!el) { el = document.createElement('section'); el.className = 'w'; }
-      el.classList.add('w'); el.dataset.wid = w.id; el.dataset.kind = w.kind;
+      let el = k.el ? $(k.el) : home.querySelector(`:scope > .wg[data-wid="${CSS.escape(w.id)}"]`);
+      if (!el) { el = document.createElement('section'); el.className = 'wg'; }
+      el.classList.add('wg'); el.dataset.wid = w.id; el.dataset.kind = w.kind;
       const { c, r } = sizeOf(w);
       el.style.gridColumn = `span ${Math.min(c, cols)}`; el.style.gridRow = `span ${r}`;
       el.className = el.className.replace(/\bs-\d+x\d+\b/g, '').trim() + ` s-${c}x${r}`;
@@ -1598,9 +1606,14 @@
       else el.remove();
     }
     if (board.editing) decorateEdit();
+    else home.querySelectorAll('.w-edit').forEach(n => n.remove());
   }
 
-  function fillWidget(el, w) {
+  // Fills a widget from its data. The content goes in an inner element, so redrawing it every
+  // 2 s leaves the edit controls (and a drag in progress) alone.
+  function fillWidget(host, w) {
+    let el = host.querySelector(':scope > .w-body');
+    if (!el) { el = document.createElement('div'); el.className = 'w-body'; host.prepend(el); }
     const o = w.opts || {};
     if (w.kind.startsWith('machine.')) {
       const id = o.machine === 'selected' ? selected : o.machine;
@@ -1608,7 +1621,7 @@
       const src = `<div class="w-src">${esc(machineName(o.machine))}</div>`;
       if (!s) return setHTML(el, `${src}<div class="w-off">${m ? 'Offline' : 'Not connected'}</div>`);
       if (w.kind === 'machine.panel') {
-        el.classList.add('mon');
+        host.classList.add('mon');
         setHTML(el, machinePanel(m, s));
       } else {
         const r = WIDGETS[w.kind.slice('machine.'.length)]?.(s);
@@ -1643,6 +1656,223 @@
       el.append(row);
       applyStates();
     }
+  }
+
+
+  // ---------- Dashboard edit mode ----------
+  // Pencil in the bar, or a long press on empty board space. Cards get ✕ and a size chip; a
+  // drag moves a card; a tap opens its settings. Done saves on the hub, Cancel puts it back.
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const newId = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function startEdit() {
+    if (board.editing) return;
+    board.editing = true; board.before = clone(board.layout || defaultLayout());
+    board.layout = clone(board.before);
+    document.body.classList.add('board-editing'); $('#board-bar').hidden = false;
+    navigator.vibrate?.(15);
+    renderBoard();
+  }
+  async function endEdit(save) {
+    if (!board.editing) return;
+    if (save) {
+      try {
+        const saved = await request('dashboardSave', '', board.layout);
+        board.saved = saved; board.layout = saved;
+      } catch (e) { toast(`Not saved: ${e.message}`); return; }
+    } else board.layout = board.before;
+    board.editing = false; closeSheet();
+    document.body.classList.remove('board-editing'); $('#board-bar').hidden = true;
+    document.querySelectorAll('#home .w-edit').forEach(n => n.remove());
+    renderBoard(); renderHome();
+  }
+  $('#board-edit-btn').addEventListener('click', () => board.editing ? endEdit(true) : startEdit());
+  $('#board-done').addEventListener('click', () => endEdit(true));
+  $('#board-cancel').addEventListener('click', () => endEdit(false));
+  $('#board-add').addEventListener('click', openAddSheet);
+  {
+    let t = null;
+    $('#home').addEventListener('pointerdown', e => {
+      if (board.editing || e.target !== $('#home')) return;
+      t = setTimeout(startEdit, 600);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#home').addEventListener(ev, () => clearTimeout(t));
+  }
+
+  const widgetOf = id => (board.layout.widgets || []).find(w => w.id === id);
+  function decorateEdit() {
+    for (const el of $('#home').querySelectorAll(':scope > .wg')) {
+      const w = widgetOf(el.dataset.wid); if (!w) continue;
+      let ov = el.querySelector(':scope > .w-edit');
+      if (!ov) {
+        ov = document.createElement('div'); ov.className = 'w-edit';
+        ov.innerHTML = `<button class="w-x" aria-label="Remove">×</button><span class="w-name"></span><button class="w-size" aria-label="Change size"></button>`;
+        el.append(ov);
+        bindEditCard(ov);
+      }
+      const k = KINDS[w.kind];
+      ov.querySelector('.w-name').textContent = k.name + (k.opts === 'machine' ? ` · ${machineName(w.opts?.machine)}` : k.opts === 'value' ? ` · ${w.opts?.title || w.opts?.var || ''}` : '');
+      const sz = ov.querySelector('.w-size');
+      sz.textContent = w.size.replace('x', ' × '); sz.hidden = k.sizes.length < 2;
+    }
+  }
+  function bindEditCard(ov) {
+    const id = () => ov.parentElement?.dataset.wid;
+    ov.querySelector('.w-x').addEventListener('click', e => {
+      e.stopPropagation();
+      board.layout.widgets = board.layout.widgets.filter(w => w.id !== id()); renderBoard();
+    });
+    ov.querySelector('.w-size').addEventListener('click', e => {
+      e.stopPropagation();
+      const w = widgetOf(id()), sizes = KINDS[w.kind].sizes;
+      w.size = sizes[(sizes.indexOf(w.size) + 1) % sizes.length]; renderBoard();
+    });
+    // Drag to move: the card under the finger takes the dragged card's place, so the others make
+    // room as it goes. A press that doesn't move is a tap: it opens the card's settings. The
+    // listeners are on the window: reordering moves the card in the page, which would end a
+    // pointer capture.
+    ov.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      const card = ov.parentElement, wid = id(), start = { x: e.clientX, y: e.clientY };
+      let dragging = false;
+      const move = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!dragging && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 10) return;
+        dragging = true; card.classList.add('dragging');
+        const over = document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.matches?.('#home > .wg') && n !== card);
+        if (!over) return;
+        const list = board.layout.widgets, from = list.findIndex(w => w.id === wid), to = list.findIndex(w => w.id === over.dataset.wid);
+        if (from < 0 || to < 0 || from === to) return;
+        const [w] = list.splice(from, 1); list.splice(to, 0, w);
+        renderBoard();
+      };
+      const up = ev => {
+        if (ev.pointerId !== e.pointerId) return;
+        removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+        card.classList.remove('dragging');
+        if (!dragging && ev.type === 'pointerup') { const w = widgetOf(wid); if (w && KINDS[w.kind].opts) openOptions(w, false); }
+      };
+      addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    });
+  }
+
+  // ---------- sheets ----------
+  // Each sheet gets a new element, so listeners from the last one can't act on this one.
+  function openSheet(html) {
+    const old = $('#sheet-body'), body = old.cloneNode(false);
+    body.innerHTML = html; old.replaceWith(body); $('#sheet').hidden = false;
+    return body;
+  }
+  function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; }
+  $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet') || e.target.closest('[data-close]')) closeSheet(); });
+
+  function openAddSheet() {
+    const have = new Set((board.layout.widgets || []).map(w => w.kind));
+    const cats = {};
+    for (const [kind, k] of Object.entries(KINDS)) {
+      if (k.one && have.has(kind)) continue;
+      (cats[k.cat] ||= []).push(`<button class="sh-item" data-kind="${kind}"><b>${esc(k.name)}</b><span>${k.sizes[0].replace('x', ' × ')}</span></button>`);
+    }
+    const body = openSheet(`<header class="sh-head"><h2>Add a widget</h2><button class="bb-btn" data-close>Close</button></header>
+      ${Object.entries(cats).map(([c, items]) => `<h3 class="sh-cat">${esc(c)}</h3><div class="sh-grid">${items.join('')}</div>`).join('')}
+      <h3 class="sh-cat">Layout</h3><div class="sh-grid">
+        <button class="sh-item" data-act="copy"><b>Copy layout from…</b><span>another tablet</span></button>
+        <button class="sh-item" data-act="reset"><b>Reset to default</b><span>today's five cards</span></button></div>`);
+    body.addEventListener('click', e => {
+      const b = e.target.closest('.sh-item'); if (!b) return;
+      if (b.dataset.act === 'reset') { board.layout = defaultLayout(); closeSheet(); return renderBoard(); }
+      if (b.dataset.act === 'copy') return openCopySheet(false);
+      const kind = b.dataset.kind, k = KINDS[kind];
+      const w = { id: k.one ? kind : newId(), kind, size: k.sizes[0] };
+      if (k.opts) return openOptions(w, true);
+      board.layout.widgets.push(w); closeSheet(); renderBoard();
+    });
+  }
+
+  // The settings of a widget: which machine, which value, which buttons.
+  async function openOptions(w, isNew) {
+    const k = KINDS[w.kind], o = clone(w.opts || {});
+    const finish = () => {
+      w.opts = o;
+      if (isNew) board.layout.widgets.push(w);
+      closeSheet(); renderBoard();
+    };
+    const head = `<header class="sh-head"><h2>${esc(k.name)}</h2><button class="bb-btn" data-close>Cancel</button><button class="bb-btn primary" data-ok>${isNew ? 'Add' : 'Done'}</button></header>`;
+    if (k.opts === 'machine') {
+      o.machine ||= 'selected';
+      const list = [{ id: 'selected', name: 'The machine picked in the top bar' }, ...machines];
+      const body = openSheet(`${head}<div class="sh-list">${list.map(m => `<label class="sh-row"><input type="radio" name="m" value="${esc(m.id)}" ${o.machine === m.id ? 'checked' : ''}><span>${esc(m.name || m.id)}</span>${m.id === 'selected' || m.online ? '' : '<em>offline</em>'}</label>`).join('')}</div>`);
+      body.addEventListener('change', e => { o.machine = e.target.value; });
+      body.querySelector('[data-ok]').addEventListener('click', finish);
+    } else if (k.opts === 'value') {
+      o.style ||= 'text';
+      const body = openSheet(`${head}
+        <div class="sh-form">
+          <label>Title<input id="vo-title" maxlength="200" value="${esc(o.title || '')}" placeholder="The variable's name"></label>
+          <label>Unit<input id="vo-unit" maxlength="20" value="${esc(o.unit || '')}" placeholder="%, °C, ms…"></label>
+          <label>Show as<select id="vo-style">${[['text', 'Text'], ['number', 'Number'], ['updown', 'Up/down dot']].map(([v, t]) => `<option value="${v}" ${o.style === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        <input class="sh-filter" id="vo-filter" placeholder="Find a variable…" autocomplete="off">
+        <div class="sh-list" id="vo-list"><div class="sh-note">Loading…</div></div>`);
+      let all = [];
+      const draw = () => {
+        const f = $('#vo-filter').value.toLowerCase();
+        const rows = all.filter(v => v.name.toLowerCase().includes(f)).slice(0, 200);
+        $('#vo-list').innerHTML = rows.length ? rows.map(v => `<label class="sh-row"><input type="radio" name="v" value="${esc(v.name)}" ${o.var === v.name ? 'checked' : ''}><span>${esc(v.name)}</span><em>${esc(String(v.value ?? ''))}</em></label>`).join('') : '<div class="sh-note">No variables match.</div>';
+      };
+      try { all = (await request('varList', '', {})) || []; } catch (e) { all = []; toast(e.message); }
+      if ($('#vo-list')) draw();
+      $('#vo-filter')?.addEventListener('input', draw);
+      body.addEventListener('change', e => { if (e.target.name === 'v') o.var = e.target.value; });
+      body.querySelector('[data-ok]').addEventListener('click', () => {
+        if (!o.var) return toast('Pick a variable first');
+        o.title = $('#vo-title').value.trim(); o.unit = $('#vo-unit').value.trim(); o.style = $('#vo-style').value;
+        for (const key of ['title', 'unit']) if (!o[key]) delete o[key];
+        finish();
+      });
+    } else if (k.opts === 'buttons') {
+      o.buttons = (o.buttons || []).filter(id => findButton(id));
+      const pages = (config?.pages || []).map(p => ({ name: p.name, buttons: (p.buttons || []).filter(b => !b.page) })).filter(p => p.buttons.length);
+      const body = openSheet(`${head}<div class="sh-note">Pick up to four. They work as on the deck.</div>
+        ${pages.map(p => `<h3 class="sh-cat">${esc(p.name)}</h3><div class="sh-list">${p.buttons.map(b => `<label class="sh-row"><input type="checkbox" value="${esc(b.id)}" ${o.buttons.includes(b.id) ? 'checked' : ''}><span>${esc(b.label)}</span></label>`).join('')}</div>`).join('') || '<div class="sh-note">The deck has no buttons yet.</div>'}`);
+      body.addEventListener('change', e => {
+        if (e.target.type !== 'checkbox') return;
+        const id = e.target.value;
+        if (e.target.checked) { if (o.buttons.length >= 4) { e.target.checked = false; return toast('At most four buttons'); } o.buttons.push(id); }
+        else o.buttons = o.buttons.filter(x => x !== id);
+      });
+      body.querySelector('[data-ok]').addEventListener('click', () => { if (!o.buttons.length) return toast('Pick at least one button'); finish(); });
+    }
+  }
+
+  // Copy another tablet's layout. With first=true it's the question a new tablet gets.
+  async function openCopySheet(first) {
+    let list = [];
+    try { list = ((await request('dashboardList', '', {})) || []).filter(i => i.name !== undefined); } catch (e) { return toast(e.message); }
+    const fmt = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    const body = openSheet(`<header class="sh-head"><h2>${first ? 'Set up this Dashboard' : 'Copy a layout'}</h2>${first ? '' : '<button class="bb-btn" data-close>Cancel</button>'}</header>
+      ${first ? '<div class="sh-note">Other tablets have their own Dashboard. Copy one of them, or start with the default.</div>' : ''}
+      <div class="sh-list">${list.map(i => `<button class="sh-row sh-pick" data-id="${esc(i.id)}"><span>${esc(i.name)}</span><em>${i.removed ? 'unpaired · ' : ''}changed ${fmt(i.changed)}</em></button>`).join('')}</div>
+      ${first ? '<div class="sh-foot"><button class="bb-btn primary" data-fresh>Start fresh</button></div>' : ''}`);
+    body.addEventListener('click', async e => {
+      const pick = e.target.closest('.sh-pick');
+      if (e.target.closest('[data-fresh]')) {
+        try { board.saved = await request('dashboardSave', '', defaultLayout()); board.layout = board.saved; } catch (err) { return toast(err.message); }
+        closeSheet(); return renderBoard();
+      }
+      if (!pick) return;
+      try {
+        const lay = await request('dashboardCopy', '', { from: pick.dataset.id });
+        board.saved = lay; board.layout = lay;
+        if (board.editing) { board.editing = false; document.body.classList.remove('board-editing'); $('#board-bar').hidden = true; document.querySelectorAll('#home .w-edit').forEach(n => n.remove()); }
+        closeSheet(); renderBoard(); renderHome();
+      } catch (err) { toast(err.message); }
+    });
+  }
+  // A tablet with no layout of its own, when other tablets have one: ask once.
+  function maybeAskCopy() {
+    if (board.saved || !board.others || board.asked || !isHome()) return;
+    board.asked = true;
+    openCopySheet(true);
   }
 
   if (pairSecret || !token) showPair(); else connect();

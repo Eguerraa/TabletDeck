@@ -326,7 +326,9 @@ func (h *Hub) callLocal(ctx context.Context, method string, params json.RawMessa
 	case r := <-done:
 		return r.res, r.err
 	case <-ctx.Done():
-		log.Printf("local %s abandoned: %v (it keeps running to its own time limit)", method, ctx.Err())
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) { // a tablet leaving isn't worth a log line
+			log.Printf("local %s timed out (it keeps running to its own time limit)", method)
+		}
 		return nil, errors.New("the machine did not answer in time")
 	}
 }
@@ -441,6 +443,7 @@ func (h *Hub) PublicConfig() any {
 		AppIcon bool   `json:"appIcon,omitempty"`
 		Hold    bool   `json:"hold,omitempty"`
 		Double  bool   `json:"double,omitempty"`
+		Page    bool   `json:"page,omitempty"` // switches the deck page: left out of Dashboard button widgets
 		Machine string `json:"machine"`
 	}
 	type page struct {
@@ -458,7 +461,7 @@ func (h *Hub) PublicConfig() any {
 			_, m, _ := c.FindButton(b.ID)
 			pg.Buttons = append(pg.Buttons, btn{ID: b.ID, Label: b.Label, Icon: b.Icon, Color: b.Color, Toggle: b.Toggle,
 				Confirm: b.Confirm, AppIcon: b.Action.Type == "open_app", Machine: h.resolveMachine(m),
-				Hold: b.Hold != nil, Double: b.Double != nil})
+				Hold: b.Hold != nil, Double: b.Double != nil, Page: b.Action.Type == "page"})
 		}
 		pages = append(pages, pg)
 	}
