@@ -87,6 +87,7 @@ func (h *Hub) adminRoutes(mux *http.ServeMux) {
 			return
 		}
 		h.disconnectDevice(id)
+		h.dashboardGone(id)
 		log.Printf("device %s removed", id)
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
