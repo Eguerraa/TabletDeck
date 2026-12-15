@@ -191,3 +191,34 @@ func cfgHub(t *testing.T, h *Hub) {
 	}
 	h.Cfg = w
 }
+
+// A saved layout must save again: a button card whose buttons were all deleted from the deck
+// used to be stored in a form the next save refused, so the tablet couldn't save anything.
+func TestValidatedLayoutSavesAgain(t *testing.T) {
+	exists := func(id string) bool { return false } // every button was deleted
+	out, err := validateLayout(json.RawMessage(`{"widgets":[{"id":"a","kind":"buttons","size":"2x1","opts":{"buttons":["b1"]}},{"id":"c","kind":"clock","size":"2x1"}]}`), exists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateLayout(out, exists); err != nil {
+		t.Fatalf("a layout the hub saved is refused the next time: %v (%s)", err, out)
+	}
+}
+
+// A values update the tablet's queue dropped is sent again on the next push, not lost until
+// the variable changes.
+func TestDroppedValuesAreResent(t *testing.T) {
+	h := dashHub(t)
+	h.Vars.SetAll("nas", map[string]any{"up": true})
+	s := &surface{device: store.Device{ID: "tab"}, out: make(chan []byte, 1), mirrors: map[string]string{}}
+	h.mu.Lock()
+	h.surfaces[s] = true
+	h.mu.Unlock()
+	s.out <- []byte("full") // the queue is full, so the first push is dropped
+	h.setSurfaceLayout(s, json.RawMessage(`{"widgets":[{"id":"a","kind":"value","size":"1x1","opts":{"var":"nas.up"}}]}`))
+	<-s.out
+	h.pushValues()
+	if m := drain(s); len(m) != 1 || m[0].Type != protocol.TypeValues {
+		t.Fatalf("after a dropped push, the next push sent %+v", m)
+	}
+}

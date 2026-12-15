@@ -157,11 +157,13 @@ func checkOpts(kind string, in map[string]any, buttonExists func(string) bool) (
 			return nil, errors.New("style isn't valid")
 		}
 	case "buttons":
+		// An empty list is allowed: it's what's left once a card's buttons are deleted from the
+		// deck, and refusing it would stop the tablet saving anything else.
 		list, ok := in["buttons"].([]any)
-		if !ok || len(list) == 0 || len(list) > maxButtonsCard {
+		if (!ok && in["buttons"] != nil) || len(list) > maxButtonsCard {
 			return nil, fmt.Errorf("pick 1 to %d buttons", maxButtonsCard)
 		}
-		var keep []string
+		keep := []string{}
 		for _, v := range list {
 			s, ok := v.(string)
 			if !ok || len(s) > maxOptString {
@@ -284,16 +286,13 @@ func (h *Hub) pushValuesTo(s *surface) {
 			changed = true
 		}
 	}
+	// Remembered only once queued: a push a slow tablet's full queue dropped goes again next time.
 	if changed {
-		s.lastValues = cur
+		if b, err := protocol.Marshal(protocol.TypeValues, "", "", cur); err == nil && s.send(b) {
+			s.lastValues = cur
+		}
 	}
 	s.dashMu.Unlock()
-	if !changed {
-		return
-	}
-	if b, err := protocol.Marshal(protocol.TypeValues, "", "", cur); err == nil {
-		s.send(b)
-	}
 }
 
 // dashboardGone keeps a removed tablet's layout for copying (see removedLayoutKeep).

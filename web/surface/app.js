@@ -63,7 +63,7 @@
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) { $('#pair-err').textContent = body.error || 'Pairing failed'; return; }
-      token = body.token; store.set('td-token', token); store.del('td-token-seq');
+      token = body.token; store.set('td-token', token); store.del('td-token-seq'); store.del('td-dash-asked');
       $('#pair').hidden = true;
       connect();
     } catch { $('#pair-err').textContent = "Can't reach the computer"; }
@@ -1619,7 +1619,8 @@
       const id = o.machine === 'selected' ? selected : o.machine;
       const m = machines.find(x => x.id === id), s = m && online(id) ? stats[id] : null;
       const src = `<div class="w-src">${esc(machineName(o.machine))}</div>`;
-      if (!s) return setHTML(el, `${src}<div class="w-off">${m ? 'Offline' : 'Not connected'}</div>`);
+      // Never the last numbers of a machine that's gone: offline, or waiting for its first stats.
+      if (!s) return setHTML(el, `${src}<div class="w-off">${!m ? 'Not connected' : online(id) ? 'Waiting for data…' : 'Offline'}</div>`);
       if (w.kind === 'machine.panel') {
         host.classList.add('mon');
         setHTML(el, machinePanel(m, s));
@@ -1869,9 +1870,11 @@
     });
   }
   // A tablet with no layout of its own, when other tablets have one: ask once.
+  // Remembered on the tablet, so closing the question without answering doesn't bring it back
+  // on every reload; the default layout is used meanwhile.
   function maybeAskCopy() {
-    if (board.saved || !board.others || board.asked || !isHome()) return;
-    board.asked = true;
+    if (board.saved || !board.others || board.asked || store.get('td-dash-asked') || !isHome()) return;
+    board.asked = true; store.set('td-dash-asked', '1');
     openCopySheet(true);
   }
 

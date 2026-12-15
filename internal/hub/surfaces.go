@@ -33,10 +33,12 @@ type surface struct {
 
 // send queues a broadcast (stats, states, config). A slow tablet misses it: the next one comes
 // in 2 s.
-func (s *surface) send(b []byte) {
+func (s *surface) send(b []byte) bool {
 	select {
 	case s.out <- b:
+		return true
 	default:
+		return false
 	}
 }
 
