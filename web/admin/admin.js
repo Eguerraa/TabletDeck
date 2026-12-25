@@ -212,11 +212,17 @@
     const p = page(), grid = $('#grid-preview');
     if (!p) return;
     grid.style.gridTemplateColumns = `repeat(${p.columns}, minmax(0, 1fr))`;
+    const focused = grid.contains(document.activeElement) ? document.activeElement.dataset : null;
+    // Tiles are divs because Firefox can't drag a <button>.
+    const asButton = el => { el.tabIndex = 0; el.setAttribute('role', 'button'); };
     grid.innerHTML = '';
     for (const b of p.buttons) {
       const el = document.createElement('div');
       el.className = 'tile' + (b.id === selId ? ' sel' : '');
       el.dataset.id = b.id; el.draggable = true;
+      asButton(el);
+      el.setAttribute('aria-pressed', b.id === selId);
+      el.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight');
       if (b.color) el.style.setProperty('--c', b.color);
       el.innerHTML = tileHTML(b);
       el.querySelector('img')?.addEventListener('error', ev => { const ic = ev.target.parentElement; ic.classList.remove('img'); ic.innerHTML = svg('bolt'); });
@@ -224,7 +230,17 @@
     }
     const add = document.createElement('div');
     add.className = 'tile add'; add.dataset.add = '1'; add.textContent = '+ Add button';
+    asButton(add);
     grid.append(add);
+    if (focused) [...grid.children].find(t => t.dataset.id === focused.id && t.dataset.add === focused.add)?.focus();
+  }
+
+  // moveButton moves a button one place earlier (-1) or later (1) on the page.
+  function moveButton(id, step) {
+    const list = page().buttons, i = list.findIndex(b => b.id === id), to = i + step;
+    if (i < 0 || to < 0 || to >= list.length) return false;
+    [list[i], list[to]] = [list[to], list[i]];
+    return true;
   }
 
   // drag to reorder
@@ -254,6 +270,17 @@
     gtab = 'tap';
     renderGrid(); renderInspector();
     $('#inspector [data-path="label"]')?.focus();
+  });
+
+  $('#grid-preview').addEventListener('keydown', e => {
+    const t = e.target.closest('.tile'); if (!t) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) t.click();
+    } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault(); // Alt+arrow is also the browser's back and forward
+      if (moveButton(t.dataset.id, e.key === 'ArrowLeft' ? -1 : 1)) { renderGrid(); changed(); }
+    }
   });
 
   $('#page-tabs').addEventListener('click', e => {
@@ -526,8 +553,8 @@
     const list = page().buttons, i = list.findIndex(x => x.id === selId);
     switch (act) {
       case 'nocolor': delete b.color; break;
-      case 'left': if (i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]]; break;
-      case 'right': if (i < list.length - 1) [list[i + 1], list[i]] = [list[i], list[i + 1]]; break;
+      case 'left': moveButton(b.id, -1); break;
+      case 'right': moveButton(b.id, 1); break;
       case 'dup': { const c = clone(b); c.id = slug(c.label); list.splice(i + 1, 0, c); selId = c.id; break; }
       case 'del': if (!armed(btn)) return; list.splice(i, 1); selId = null; break;
       case 'add-g': b[gtab] = { action: freshAction('builtin') }; break;
@@ -541,6 +568,7 @@
       case 'del-rule': b.states.splice(Number(btn.dataset.i), 1); if (!b.states.length) delete b.states; break;
     }
     renderInspector(); renderGrid(); changed();
+    if (act === 'left' || act === 'right') $(`#inspector [data-ba="${act}"]`)?.focus();
   });
 
   // ---------- integrations ----------

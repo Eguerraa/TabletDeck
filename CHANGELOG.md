@@ -33,6 +33,9 @@ Notable changes, newest first. Versions are dates: `2026.12.1` is the first rele
 - Removing an agent now removes its variables, so its name leaves the variable picker, and the Dashboard forgets its music and icons. (#29)
 - After 20 failed sign-ins or PIN tries, an address is now blocked for 10 minutes from the 20th try, as the troubleshooting guide says. Before, the block ended 10 minutes after the first try. Unused agent codes and old failure counts are now cleared from memory. (#30)
 
+### Settings page
+- Decks can now be built with the keyboard. The buttons on the Deck page and **+ Add button** can be reached with Tab and opened with Enter or Space, and Alt with the left or right arrow key moves a button. The **Move** buttons keep the focus, so they can be pressed several times in a row. (#56)
+
 ## 2026.12.5
 
 ### Security
